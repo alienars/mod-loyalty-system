@@ -1,0 +1,150 @@
+<?php
+/**
+ * @var array  $tiers       decorated stdClass[] { row, client_count, min_base, max_base }
+ * @var string $baseSymbol
+ * @var bool   $hasUsd
+ * @var float|null $usdRate
+ * @var array  $feedStatus  { rate, fetched_at, state, state_at, rejected_value }
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Tiers</h1>
+        <p class="ls-page-subtitle">Define customer hierarchy and qualification thresholds. Drag order with the move buttons.</p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=tiers&do=create') ?>" class="ls-btn ls-btn-primary">+ New Tier</a>
+</div>
+
+<?php if (!$hasUsd): ?>
+    <div class="ls-flash ls-flash-warning" style="margin-bottom:16px;">
+        USD currency is not configured in WHMCS. Tier thresholds use USD as the source-of-truth, then convert to base currency.
+        Add USD under <strong>Setup → Payments → Currencies</strong> before activating tier evaluation.
+    </div>
+<?php elseif ($usdRate !== null): ?>
+    <div class="ls-flash ls-flash-success" style="margin-bottom:16px;">
+        Today's rate: <strong>1 USD = <?= number_format($usdRate, 0) ?> <?= htmlspecialchars($baseSymbol) ?></strong>.
+        Threshold previews below use this rate and the smart-rounding policy.
+    </div>
+<?php endif; ?>
+
+<?php
+/* Rate-feed health banner. Shown only when the last feed attempt was NOT a
+   clean success — the system keeps using the last stored value in every
+   calculation; this just tells the admin the feed needs attention. */
+if (!empty($feedStatus) && in_array(($feedStatus['state'] ?? 'ok'), ['unreachable', 'rejected'], true)):
+    $lastGood = !empty($feedStatus['fetched_at'])
+        ? date('Y-m-d H:i', (int) $feedStatus['fetched_at'])
+        : 'never';
+?>
+    <div class="ls-flash ls-flash-warning" style="margin-bottom:16px;">
+        <?php if ($feedStatus['state'] === 'unreachable'): ?>
+            ⚠ The USD rate feed is currently <strong>unreachable</strong>. All calculations continue using the
+            last successfully stored value (<strong>1 USD = <?= number_format((float) $feedStatus['rate'], 0) ?> <?= htmlspecialchars($baseSymbol) ?></strong>),
+            last updated <strong><?= htmlspecialchars($lastGood) ?></strong>. Tiers will not change while the feed is down.
+        <?php else: /* rejected */ ?>
+            ⚠ The latest value from the USD rate feed<?= isset($feedStatus['rejected_value']) ? ' (' . number_format((float) $feedStatus['rejected_value'], 0) . ')' : '' ?>
+            differs by more than <strong><?= (int) \LoyaltySystem\Services\CurrencyService::MAX_RATE_DEVIATION_PERCENT ?>%</strong> from the stored value and was <strong>ignored</strong>.
+            Calculations continue using the last stored value (<strong>1 USD = <?= number_format((float) $feedStatus['rate'], 0) ?> <?= htmlspecialchars($baseSymbol) ?></strong>),
+            last updated <strong><?= htmlspecialchars($lastGood) ?></strong>. Check the feed if this persists.
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
+
+<div class="ls-panel">
+    <?php if (empty($tiers)): ?>
+        <div class="ls-panel-body">
+            <p class="ls-empty">No tiers configured yet. Create your first tier to start enrolling clients.</p>
+        </div>
+    <?php else: ?>
+        <table class="ls-table">
+            <thead>
+                <tr>
+                    <th style="width:32px;">#</th>
+                    <th>Tier</th>
+                    <th>USD Threshold</th>
+                    <th>Base-currency (rounded)</th>
+                    <th title="Global qualification window — change in Settings → General">Window (global)</th>
+                    <th>Wallet</th>
+
+                    <th>Clients</th>
+                    <th>Status</th>
+                    <th style="width:200px;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($tiers as $i => $t): $r = $t->row; ?>
+                <tr>
+                    <td class="ls-muted"><?= (int) $r->sort_order ?></td>
+                    <td>
+                        <div class="ls-tier-name">
+                            <?php if ($r->color): ?>
+                                <span class="ls-color-dot" style="background:<?= htmlspecialchars($r->color) ?>"></span>
+                            <?php endif; ?>
+                            <strong><?= htmlspecialchars($r->name) ?></strong>
+                        </div>
+                        <div class="ls-muted ls-mono"><?= htmlspecialchars($r->slug) ?></div>
+                    </td>
+                    <td>
+                        $<?= number_format((float) $r->min_purchase_usd, 0) ?>
+                        <?php if ($r->max_purchase_usd !== null): ?>
+                            – $<?= number_format((float) $r->max_purchase_usd, 0) ?>
+                        <?php else: ?>
+                            <span class="ls-muted">+</span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <?php if ($t->min_base !== null): ?>
+                            <?= number_format($t->min_base, 0) ?>
+                            <?php if ($t->max_base !== null): ?>
+                                – <?= number_format($t->max_base, 0) ?>
+                            <?php endif; ?>
+                            <span class="ls-muted"><?= htmlspecialchars($baseSymbol) ?></span>
+                        <?php else: ?>
+                            <span class="ls-muted">—</span>
+                        <?php endif; ?>
+                    </td>
+                    <td><?= rtrim(rtrim(number_format((float) $qualificationWindowDays, 6), '0'), '.') ?>d</td>
+                    <td>
+                        <?php if ($r->allow_wallet_shortcut): ?>
+                            <span class="ls-badge ls-badge-green">on</span>
+                        <?php else: ?>
+                            <span class="ls-muted">off</span>
+                        <?php endif; ?>
+                    </td>
+
+                    <td><?= number_format($t->client_count) ?></td>
+                    <td>
+                        <?php if ((int) $r->is_active === 1): ?>
+                            <span class="ls-badge ls-badge-green">active</span>
+                        <?php else: ?>
+                            <span class="ls-badge ls-badge-red">inactive</span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <div class="ls-actions">
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=tiers&do=move-up&id=' . (int) $r->id) ?>">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn-icon" title="Move up" <?= $i === 0 ? 'disabled' : '' ?>>▲</button>
+                            </form>
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=tiers&do=move-down&id=' . (int) $r->id) ?>">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn-icon" title="Move down" <?= $i === count($tiers) - 1 ? 'disabled' : '' ?>>▼</button>
+                            </form>
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=tiers&do=edit&id=' . (int) $r->id) ?>" class="ls-btn-icon" title="Edit">✎</a>
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=tiers&do=toggle&id=' . (int) $r->id) ?>">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn-icon" title="Toggle active">⊘</button>
+                            </form>
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=tiers&do=delete&id=' . (int) $r->id) ?>"
+                                  onsubmit="return confirm('Delete tier &quot;<?= htmlspecialchars(addslashes($r->name)) ?>&quot;? This cannot be undone.');">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn-icon ls-btn-icon-danger" title="Delete">✕</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</div>

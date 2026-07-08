@@ -1,0 +1,105 @@
+<?php
+/**
+ * @var object $client
+ * @var object $bundle   { transaction, links, is_refunded }
+ * @var string $baseSymbol
+ */
+$tx = $bundle->transaction;
+$links = $bundle->links;
+$isRefunded = $bundle->is_refunded;
+
+$typeLabel = [
+    'earn' => ['Earn', 'green'],
+    'manual_credit' => ['Manual Credit', 'green'],
+    'refund' => ['Refund', 'green'],
+    'consume' => ['Consume', 'amber'],
+    'manual_debit' => ['Manual Debit', 'amber'],
+    'expire' => ['Expire', 'red'],
+];
+[$tLabel, $tColor] = $typeLabel[$tx->type] ?? [$tx->type, 'amber'];
+
+$isBucket = in_array($tx->type, ['earn', 'manual_credit', 'refund'], true);
+$isSpend = in_array($tx->type, ['consume', 'manual_debit'], true);
+
+$displayName = trim(($client->firstname ?? '') . ' ' . ($client->lastname ?? ''));
+if ($displayName === '') { $displayName = $client->companyname ?: ('Client #' . $client->id); }
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Transaction #<?= (int) $tx->id ?></h1>
+        <p class="ls-page-subtitle">
+            <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=view&id=' . (int) $client->id) ?>"><?= htmlspecialchars($displayName) ?></a>
+            · <span class="ls-mono">#<?= (int) $client->id ?></span>
+        </p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=view&id=' . (int) $client->id) ?>" class="ls-btn ls-btn-secondary">← Back to ledger</a>
+</div>
+
+<div class="ls-grid ls-grid-2">
+    <div class="ls-panel">
+        <div class="ls-panel-header"><h2 class="ls-panel-title">Details</h2></div>
+        <div class="ls-panel-body">
+            <div class="ls-kv"><div class="ls-kv-key">Type</div><div class="ls-kv-val"><span class="ls-badge ls-badge-<?= $tColor ?>"><?= htmlspecialchars($tLabel) ?></span></div></div>
+            <div class="ls-kv"><div class="ls-kv-key">Amount</div><div class="ls-kv-val ls-mono"><?= number_format((float) $tx->amount, 2) ?> <?= htmlspecialchars($baseSymbol) ?></div></div>
+            <?php if ($isBucket): ?>
+                <div class="ls-kv"><div class="ls-kv-key">Remaining</div><div class="ls-kv-val ls-mono"><?= number_format((float) $tx->remaining_amount, 2) ?></div></div>
+                <div class="ls-kv"><div class="ls-kv-key">Expires at</div><div class="ls-kv-val"><?= htmlspecialchars($tx->expires_at ?: 'never') ?></div></div>
+                <div class="ls-kv"><div class="ls-kv-key">Expired at</div><div class="ls-kv-val"><?= htmlspecialchars($tx->expired_at ?: '—') ?></div></div>
+            <?php endif; ?>
+            <div class="ls-kv"><div class="ls-kv-key">Source type</div><div class="ls-kv-val"><?= htmlspecialchars($tx->source_type) ?></div></div>
+            <div class="ls-kv"><div class="ls-kv-key">Source ID</div><div class="ls-kv-val ls-mono"><?= $tx->source_id !== null ? (int) $tx->source_id : '—' ?></div></div>
+            <div class="ls-kv"><div class="ls-kv-key">Admin ID</div><div class="ls-kv-val ls-mono"><?= $tx->admin_id !== null ? (int) $tx->admin_id : '—' ?></div></div>
+            <div class="ls-kv"><div class="ls-kv-key">Created at</div><div class="ls-kv-val ls-mono"><?= htmlspecialchars($tx->created_at) ?></div></div>
+            <div class="ls-kv"><div class="ls-kv-key">Description</div><div class="ls-kv-val"><?= htmlspecialchars($tx->description ?: '—') ?></div></div>
+        </div>
+    </div>
+
+<?php /* Phase 15 — the "Process Refund" panel was removed. Spent loyalty
+        credit is permanently consumed and cannot be refunded. */ ?>
+</div>
+
+<?php if (!empty($links)): ?>
+    <div class="ls-panel" style="margin-top:24px;">
+        <div class="ls-panel-header">
+            <h2 class="ls-panel-title">Consumption Breakdown <span class="ls-muted" style="font-weight:400;">— which buckets this spend drew from</span></h2>
+        </div>
+        <table class="ls-table">
+            <thead>
+                <tr>
+                    <th>Source bucket</th>
+                    <th>Source type</th>
+                    <th class="ls-right">Original</th>
+                    <th class="ls-right">Drawn</th>
+                    <th>Source expiry</th>
+                    <th>Source description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($links as $l): ?>
+                    <tr>
+                        <td>
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=tx&id=' . (int) $client->id . '&tx=' . (int) $l->source_id) ?>"
+                               class="ls-mono">#<?= (int) $l->source_id ?></a>
+                        </td>
+                        <td><?= htmlspecialchars($l->source_type) ?></td>
+                        <td class="ls-right ls-mono"><?= number_format((float) $l->source_original_amount, 2) ?></td>
+                        <td class="ls-right ls-mono"><strong><?= number_format((float) $l->amount, 2) ?></strong></td>
+                        <td>
+                            <span class="ls-mono"><?= htmlspecialchars($l->source_expires_at ?: 'never') ?></span>
+                            <?php if ($l->source_expired_at): ?>
+                                <span class="ls-badge ls-badge-red">expired</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="ls-muted ls-truncate"><?= htmlspecialchars($l->source_description ?: '—') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+<?php elseif ($isBucket): ?>
+    <div class="ls-panel" style="margin-top:24px;">
+        <div class="ls-panel-body">
+            <p class="ls-empty">This is a bucket row — it provides credit to be consumed by future spend transactions.</p>
+        </div>
+    </div>
+<?php endif; ?>

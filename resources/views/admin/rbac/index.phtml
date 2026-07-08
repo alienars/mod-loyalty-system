@@ -1,0 +1,475 @@
+<?php
+/**
+ * Phase 17.5 — RBAC Custom Roles & Assignments (Premium UI/UX)
+ *
+ * @var array  $state                Current RBAC blob (version 2)
+ * @var array  $roles                WHMCS roles list (id, name)
+ * @var array  $admins               WHMCS admins list (id, username, firstname, lastname, roleid)
+ * @var array  $scopeGroups          Translated scope catalog by group
+ * @var bool   $isBootstrap          True when no custom roles saved yet
+ * @var int    $customRolesCount
+ * @var int    $assignmentsCount
+ */
+use LoyaltySystem\Rbac\Scopes;
+
+$customRoles = isset($state['custom_roles']) ? $state['custom_roles'] : [];
+$whmcsRolesAssigned = isset($state['assignments']['whmcs_roles']) ? $state['assignments']['whmcs_roles'] : [];
+$whmcsAdminsAssigned = isset($state['assignments']['whmcs_admins']) ? $state['assignments']['whmcs_admins'] : [];
+
+$adminLookup = [];
+foreach ($admins as $a) {
+    $adminLookup[$a->id] = $a;
+}
+$roleLookup = [];
+foreach ($roles as $r) {
+    $roleLookup[$r->id] = $r;
+}
+?>
+
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Access Control</h1>
+        <p class="ls-page-subtitle">Manage Custom Roles and Assignments</p>
+    </div>
+</div>
+
+<?php if ($isBootstrap): ?>
+<div class="alert alert-info">
+    <strong>Bootstrap Mode:</strong> No custom roles exist yet. To prevent lockout, Full Administrators retain full wildcard access.
+</div>
+<?php endif; ?>
+
+<style>
+/* Premium Bento Layout & Modern Aesthetics */
+.ls-bento {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: 24px;
+    margin-bottom: 30px;
+}
+.ls-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 24px;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+    transition: box-shadow 0.3s ease;
+}
+.ls-card:hover {
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
+.ls-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #f1f5f9;
+}
+.ls-card-header h3 {
+    margin: 0;
+    font-size: 1.25rem;
+    color: #1e293b;
+    font-weight: 600;
+}
+
+/* Modern Tables */
+.ls-table-modern {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.ls-table-modern th {
+    text-align: left;
+    padding: 12px 16px;
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+    font-size: 0.875rem;
+    border-bottom: 2px solid #e2e8f0;
+}
+.ls-table-modern td {
+    padding: 16px;
+    vertical-align: middle;
+    border-bottom: 1px solid #f1f5f9;
+    color: #334155;
+    transition: background-color 0.2s ease;
+}
+.ls-table-modern tbody tr:hover td {
+    background-color: #f8fafc;
+}
+
+/* Pills & Badges */
+.ls-pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.ls-pill-danger { background: #fee2e2; color: #ef4444; }
+.ls-pill-info { background: #e0f2fe; color: #0ea5e9; }
+.ls-pill-success { background: #dcfce3; color: #22c55e; }
+.ls-pill-gray { background: #f1f5f9; color: #64748b; }
+
+/* Modal Overrides */
+.ls-modal-content {
+    background: #fff; border-radius: 12px; padding: 24px; width: 600px; max-width: 90vw;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25); border: none;
+    overflow: hidden; /* Fix for scrollbar bleed */
+}
+.ls-modal-body-scroll {
+    max-height: calc(85vh - 48px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 8px;
+    margin-right: -8px;
+}
+
+/* Delete Button */
+.ls-btn-del {
+    background: #fef2f2; border: 1px solid #fca5a5; color: #dc2626;
+    padding: 4px 10px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
+}
+.ls-btn-del:hover {
+    background: #fee2e2; border-color: #f87171; color: #b91c1c;
+}
+
+/* Switch Toggles */
+.ls-switch-wrap {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: #f8fafc; border-radius: 8px; margin-bottom: 8px;
+    border: 1px solid transparent; transition: border-color 0.2s ease;
+}
+.ls-switch-wrap:hover { border-color: #cbd5e1; }
+.ls-switch {
+    position: relative; display: inline-block; width: 44px; height: 24px; margin: 0;
+}
+.ls-switch input { opacity: 0; width: 0; height: 0; }
+.ls-slider {
+    position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #e2e8f0; transition: .3s; border-radius: 24px;
+}
+.ls-slider:before {
+    position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px;
+    background-color: white; transition: .3s; border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+input:checked + .ls-slider { background-color: #3b82f6; }
+input:checked + .ls-slider:before { transform: translateX(20px); }
+input:disabled + .ls-slider { opacity: 0.5; cursor: not-allowed; }
+
+.ls-scope-group { margin-bottom: 24px; }
+.ls-scope-group-title { font-weight: 600; margin-bottom: 12px; color: #0f172a; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.ls-scope-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Empty State */
+.ls-empty-state {
+    text-align: center; padding: 40px 20px;
+}
+.ls-empty-state svg { width: 48px; height: 48px; color: #cbd5e1; margin-bottom: 16px; }
+.ls-empty-state p { color: #64748b; font-size: 0.95rem; margin: 0; }
+</style>
+
+<div class="ls-bento">
+
+    <!-- ROLES CARD -->
+    <div class="ls-card">
+        <div class="ls-card-header">
+            <h3>Custom Roles</h3>
+            <button class="ls-btn ls-btn-primary" onclick="lsOpenRoleModal()">+ Add Role</button>
+        </div>
+        
+        <?php if (empty($customRoles)): ?>
+            <div class="ls-empty-state">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                <p>No custom roles defined yet.</p>
+            </div>
+        <?php else: ?>
+            <table class="ls-table-modern">
+                <thead><tr><th>Role Name</th><th>Scopes</th><th style="width:120px;text-align:right;">Actions</th></tr></thead>
+                <tbody>
+                    <?php foreach ($customRoles as $id => $roleData): ?>
+                        <tr>
+                            <td><strong><?= htmlspecialchars($roleData['name']) ?></strong></td>
+                            <td>
+                                <?php if (in_array(Scopes::WILDCARD, $roleData['scopes'])): ?>
+                                    <span class="ls-pill ls-pill-danger">Full Access (*)</span>
+                                <?php else: ?>
+                                    <span class="ls-pill ls-pill-gray"><?= count($roleData['scopes']) ?> scopes granted</span>
+                                <?php endif; ?>
+                            </td>
+                            <td style="text-align:right;">
+                                <button type="button" class="ls-btn ls-btn-secondary" style="padding: 4px 10px; font-size: 0.8rem; margin-right: 8px;" onclick="lsEditRole('<?= htmlspecialchars($id) ?>', '<?= htmlspecialchars(json_encode($roleData, JSON_HEX_APOS|JSON_HEX_QUOT)) ?>')">Edit</button>
+                                <button type="button" class="ls-btn-del" title="Delete Role" onclick="lsDeleteRole('<?= htmlspecialchars($id) ?>')">Del</button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </div>
+
+    <!-- ASSIGNMENTS CARD -->
+    <div class="ls-card">
+        <div class="ls-card-header">
+            <h3>Active Assignments</h3>
+            <button class="ls-btn ls-btn-primary" onclick="lsOpenAssignModal()">+ Assign Role</button>
+        </div>
+        
+        <?php if (empty($whmcsRolesAssigned) && empty($whmcsAdminsAssigned)): ?>
+            <div class="ls-empty-state">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
+                <p>No active role assignments.</p>
+            </div>
+        <?php else: ?>
+            <table class="ls-table-modern">
+                <thead><tr><th>Type & Entity</th><th>Custom Role</th><th style="width:80px;text-align:right;">Action</th></tr></thead>
+                <tbody>
+                    <?php foreach ($whmcsRolesAssigned as $rId => $cId): ?>
+                        <tr>
+                            <td>
+                                <span class="ls-pill ls-pill-info" style="margin-bottom:4px;">Dept Role</span><br>
+                                <?= htmlspecialchars(isset($roleLookup[$rId]) ? $roleLookup[$rId]->name : 'Unknown Role #'.$rId) ?>
+                            </td>
+                            <td><strong><?= htmlspecialchars(isset($customRoles[$cId]) ? $customRoles[$cId]['name'] : 'Unknown') ?></strong></td>
+                            <td style="text-align:right;">
+                                <button type="button" class="ls-btn-del" title="Delete Assignment" onclick="lsDeleteAssign('whmcs_role', <?= $rId ?>)">Del</button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php foreach ($whmcsAdminsAssigned as $aId => $cId): ?>
+                        <tr>
+                            <td>
+                                <span class="ls-pill ls-pill-success" style="margin-bottom:4px;">Specific Admin</span><br>
+                                <?= htmlspecialchars(isset($adminLookup[$aId]) ? $adminLookup[$aId]->firstname . ' ' . $adminLookup[$aId]->lastname . ' (' . $adminLookup[$aId]->username . ')' : 'Unknown Admin #'.$aId) ?>
+                            </td>
+                            <td><strong><?= htmlspecialchars(isset($customRoles[$cId]) ? $customRoles[$cId]['name'] : 'Unknown') ?></strong></td>
+                            <td style="text-align:right;">
+                                <button type="button" class="ls-btn-del" title="Delete Assignment" onclick="lsDeleteAssign('whmcs_admin', <?= $aId ?>)">Del</button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </div>
+
+</div>
+
+<!-- ROLE MODAL -->
+<div id="lsRoleModal" class="modal fade" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content ls-modal-content">
+            <div class="ls-modal-body-scroll">
+                <div class="ls-card-header" style="border:none; padding:0; margin-bottom:20px;">
+                    <h3 id="lsRoleModalTitle">Add Custom Role</h3>
+                </div>
+                <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=permissions&do=saverole') ?>">
+                    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                    <input type="hidden" name="role_id" id="lsRoleId" value="">
+                    
+                    <div style="margin-bottom: 24px;">
+                        <label style="display:block; margin-bottom:8px; font-weight:600; color:#334155;">Role Name</label>
+                        <input type="text" name="name" id="lsRoleName" class="ls-mk-input" style="width:100%; padding:10px 14px; border-radius:8px;" required placeholder="e.g. Marketing Lead">
+                    </div>
+                    
+                    <div style="margin-bottom: 15px;">
+                        <label style="display:block; margin-bottom:12px; font-weight:600; color:#334155;">Permissions</label>
+                        
+                        <div class="ls-switch-wrap" style="background: #fee2e2; border-color: #fecaca; margin-bottom: 20px;">
+                            <div>
+                                <strong style="color:#b91c1c; display:block;">Full Wildcard Access</strong>
+                                <span style="font-size: 0.8rem; color: #ef4444;">Grants access to all current and future features</span>
+                            </div>
+                            <label class="ls-switch">
+                                <input type="checkbox" name="scopes[]" value="*" id="lsWildcardCheckbox">
+                                <span class="ls-slider" style="background-color: #f87171;"></span>
+                            </label>
+                        </div>
+
+                        <div id="lsScopeGroupsWrap">
+                            <?php foreach ($scopeGroups as $group): ?>
+                                <div class="ls-scope-group">
+                                    <div class="ls-scope-group-title"><?= htmlspecialchars($group['label']) ?></div>
+                                    <div class="ls-scope-grid">
+                                        <?php foreach ($group['scopes'] as $scope): ?>
+                                            <div class="ls-switch-wrap">
+                                                <span style="font-size: 0.875rem; color: #475569;"><?= htmlspecialchars($scope['label']) ?></span>
+                                                <label class="ls-switch">
+                                                    <input type="checkbox" name="scopes[]" value="<?= htmlspecialchars($scope['key']) ?>" class="ls-scope-cb">
+                                                    <span class="ls-slider"></span>
+                                                </label>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:30px; padding-top:20px; border-top:1px solid #e2e8f0;">
+                        <button type="button" class="ls-btn ls-btn-secondary" data-dismiss="modal">Cancel</button>
+                        <button type="submit" class="ls-btn ls-btn-primary">Save Role</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ASSIGN MODAL -->
+<div id="lsAssignModal" class="modal fade" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content ls-modal-content" style="width:450px;">
+            <div class="ls-modal-body-scroll">
+                <div class="ls-card-header" style="border:none; padding:0; margin-bottom:20px;">
+                    <h3>Assign Custom Role</h3>
+                </div>
+                <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=permissions&do=saveassign') ?>">
+                    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                    
+                    <div style="margin-bottom: 20px;">
+                        <label style="display:block; margin-bottom:8px; font-weight:600; color:#334155;">Entity Type</label>
+                        <select name="entity_type" id="lsAssignType" class="ls-mk-input" style="width:100%; padding:10px 14px; border-radius:8px;" onchange="lsToggleAssignType()">
+                            <option value="whmcs_role">WHMCS Department Role</option>
+                            <option value="whmcs_admin">Specific WHMCS Admin</option>
+                        </select>
+                    </div>
+                    
+                    <div style="margin-bottom: 20px;" id="lsAssignWhmcsRoleWrap">
+                        <label style="display:block; margin-bottom:8px; font-weight:600; color:#334155;">Select WHMCS Role</label>
+                        <select name="entity_id" id="lsAssignWhmcsRole" class="ls-mk-input" style="width:100%; padding:10px 14px; border-radius:8px;">
+                            <?php foreach ($roles as $r): ?>
+                                <option value="<?= $r->id ?>"><?= htmlspecialchars($r->name) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <div style="margin-bottom: 20px; display:none;" id="lsAssignWhmcsAdminWrap">
+                        <label style="display:block; margin-bottom:8px; font-weight:600; color:#334155;">Select WHMCS Admin</label>
+                        <select name="entity_id" id="lsAssignWhmcsAdmin" class="ls-mk-input" style="width:100%; padding:10px 14px; border-radius:8px;" disabled>
+                            <?php foreach ($admins as $a): ?>
+                                <option value="<?= $a->id ?>"><?= htmlspecialchars($a->firstname . ' ' . $a->lastname . ' (' . $a->username . ')') ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <div style="margin-bottom: 24px;">
+                        <label style="display:block; margin-bottom:8px; font-weight:600; color:#334155;">Custom Module Role</label>
+                        <select name="custom_role_id" class="ls-mk-input" style="width:100%; padding:10px 14px; border-radius:8px;" required>
+                            <option value="">-- Select Role to Assign --</option>
+                            <?php foreach ($customRoles as $id => $roleData): ?>
+                                <option value="<?= htmlspecialchars($id) ?>"><?= htmlspecialchars($roleData['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <div style="display:flex; justify-content:flex-end; gap:12px; padding-top:20px; border-top:1px solid #e2e8f0;">
+                        <button type="button" class="ls-btn ls-btn-secondary" data-dismiss="modal">Cancel</button>
+                        <button type="submit" class="ls-btn ls-btn-primary">Grant Access</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<form id="lsDeleteRoleForm" method="post" action="<?= htmlspecialchars($baseUrl . '&action=permissions&do=deleterole') ?>" style="display:none;">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+    <input type="hidden" name="role_id" id="lsDeleteRoleId">
+</form>
+
+<form id="lsDeleteAssignForm" method="post" action="<?= htmlspecialchars($baseUrl . '&action=permissions&do=deleteassign') ?>" style="display:none;">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+    <input type="hidden" name="entity_type" id="lsDeleteAssignType">
+    <input type="hidden" name="entity_id" id="lsDeleteAssignId">
+</form>
+
+<script>
+
+// Role Modal Logic
+var wcCb = document.getElementById('lsWildcardCheckbox');
+var allCbs = document.querySelectorAll('.ls-scope-cb');
+
+wcCb.addEventListener('change', function() {
+    var isWc = this.checked;
+    // For wildcard switch, we update color when checked
+    var slider = this.nextElementSibling;
+    if (isWc) {
+        slider.style.backgroundColor = '#dc2626'; // Red active for wildcard
+    } else {
+        slider.style.backgroundColor = '#f87171'; // Lighter red inactive
+    }
+
+    allCbs.forEach(function(cb) {
+        cb.disabled = isWc;
+        if (isWc) cb.checked = false;
+    });
+});
+
+function lsOpenRoleModal() {
+    document.getElementById('lsRoleModalTitle').innerText = 'Add Custom Role';
+    document.getElementById('lsRoleId').value = '';
+    document.getElementById('lsRoleName').value = '';
+    wcCb.checked = false;
+    wcCb.dispatchEvent(new Event('change'));
+    allCbs.forEach(function(cb) { cb.checked = false; cb.disabled = false; });
+    jQuery('#lsRoleModal').modal('show');
+}
+
+function lsEditRole(id, dataJson) {
+    var data = JSON.parse(dataJson);
+    document.getElementById('lsRoleModalTitle').innerText = 'Edit Custom Role';
+    document.getElementById('lsRoleId').value = id;
+    document.getElementById('lsRoleName').value = data.name;
+    
+    var hasWc = data.scopes.indexOf('*') !== -1;
+    wcCb.checked = hasWc;
+    wcCb.dispatchEvent(new Event('change'));
+    
+    allCbs.forEach(function(cb) {
+        cb.disabled = hasWc;
+        cb.checked = !hasWc && data.scopes.indexOf(cb.value) !== -1;
+    });
+    
+    jQuery('#lsRoleModal').modal('show');
+}
+
+function lsDeleteRole(id) {
+    if (confirm("Delete this role? All assignments tied to it will also be removed.")) {
+        document.getElementById('lsDeleteRoleId').value = id;
+        document.getElementById('lsDeleteRoleForm').submit();
+    }
+}
+
+// Assign Modal Logic
+function lsOpenAssignModal() {
+    lsToggleAssignType();
+    jQuery('#lsAssignModal').modal('show');
+}
+
+function lsToggleAssignType() {
+    var type = document.getElementById('lsAssignType').value;
+    var wrWrap = document.getElementById('lsAssignWhmcsRoleWrap');
+    var waWrap = document.getElementById('lsAssignWhmcsAdminWrap');
+    var wrInput = document.getElementById('lsAssignWhmcsRole');
+    var waInput = document.getElementById('lsAssignWhmcsAdmin');
+    
+    if (type === 'whmcs_role') {
+        wrWrap.style.display = 'block'; wrInput.disabled = false;
+        waWrap.style.display = 'none'; waInput.disabled = true;
+    } else {
+        wrWrap.style.display = 'none'; wrInput.disabled = true;
+        waWrap.style.display = 'block'; waInput.disabled = false;
+    }
+}
+
+function lsDeleteAssign(type, id) {
+    if (confirm("Delete this assignment?")) {
+        document.getElementById('lsDeleteAssignType').value = type;
+        document.getElementById('lsDeleteAssignId').value = id;
+        document.getElementById('lsDeleteAssignForm').submit();
+    }
+}
+</script>

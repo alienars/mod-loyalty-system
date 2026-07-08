@@ -1,0 +1,468 @@
+<?php
+/**
+ * @var array    $stats
+ * @var array    $jobs            from CronScheduler::listWithStatus()
+ * @var bool     $forceRunQueued  Phase 16 — true when a force run is pending
+ * @var callable $t
+ * @var string   $baseUrl, $csrfToken
+ */
+$humanAge = function ($timestamp) {
+    if (!$timestamp) return null;
+    $diff = time() - strtotime($timestamp);
+    if ($diff < 60) return $diff . 's ago';
+    if ($diff < 3600) return floor($diff / 60) . 'm ago';
+    if ($diff < 86400) return floor($diff / 3600) . 'h ago';
+    return floor($diff / 86400) . 'd ago';
+};
+$humanFuture = function ($timestamp) use ($t) {
+    if (!$timestamp) return null;
+    $diff = strtotime($timestamp) - time();
+    if ($diff <= 0) return $t('dashboard_cron_overdue');
+    if ($diff < 60) return 'in ' . $diff . 's';
+    if ($diff < 3600) return 'in ' . floor($diff / 60) . 'm';
+    if ($diff < 86400) return 'in ' . floor($diff / 3600) . 'h';
+    return 'in ' . floor($diff / 86400) . 'd';
+};
+$humanDur = function ($ms) {
+    if ($ms === null || $ms === '') return null;
+    $ms = (int) $ms;
+    if ($ms < 1000) return $ms . ' ms';
+    $s = $ms / 1000;
+    if ($s < 60) return round($s, 1) . 's';
+    return floor($s / 60) . 'm ' . str_pad((string) ((int) round($s) % 60), 2, '0', STR_PAD_LEFT) . 's';
+};
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($t('dashboard_title')) ?></h1>
+        <p class="ls-page-subtitle"><?= htmlspecialchars($t('dashboard_subtitle')) ?></p>
+    </div>
+    <?php /* Phase 11.6 — Dashboard page-header version meta removed.
+            Version now displays only in the sidebar footer (single
+            source of truth). */ ?>
+</div>
+
+<div class="ls-grid ls-grid-4">
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('dashboard_card_clients')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $stats['totalClients']) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($t('dashboard_card_clients_hint')) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('dashboard_card_credit')) ?></div>
+        <div class="ls-card-value"><?= number_format((float) $stats['totalCreditOutstanding'], 0) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($t('dashboard_card_credit_hint')) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('dashboard_card_tiers')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $stats['activeTiers']) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($t('dashboard_card_tiers_hint')) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('dashboard_card_groups')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $stats['productGroups']) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($t('dashboard_card_groups_hint')) ?></div>
+    </div>
+</div>
+
+<!-- ─── Phase 16 — force-run queue indicator styles ───────────────── -->
+<style>
+/* Pulsing dot used in the queue banner and the queued button */
+@keyframes ls-qpulse {
+    0%, 100% { opacity: 1;    transform: scale(1);    }
+    50%       { opacity: 0.4; transform: scale(0.82); }
+}
+.ls-queue-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 20px;
+    background: #fffbeb;
+    border-top: 1px solid #fde68a;
+    border-bottom: 1px solid #fde68a;
+    color: #78350f;
+    font-size: 13px;
+    line-height: 1.55;
+}
+.ls-queue-pulse {
+    display: inline-block;
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: #f59e0b;
+    flex-shrink: 0;
+    margin-top: 4px;
+    animation: ls-qpulse 1.8s ease-in-out infinite;
+}
+/* Queued state button — replaces "Force Run All" when flag is set */
+.ls-btn-queue-active {
+    background: #fef9c3 !important;
+    color: #713f12 !important;
+    border: 1px solid #fcd34d !important;
+    cursor: not-allowed !important;
+    opacity: 0.92;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+}
+.ls-btn-queue-active .ls-q-dot {
+    display: inline-block;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: #f59e0b;
+    animation: ls-qpulse 1.8s ease-in-out infinite;
+}
+/* Behavioral legend pills in the panel sub-header */
+.ls-cron-legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 0;
+    flex-wrap: wrap;
+}
+.ls-cron-legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 9px;
+    border-radius: 4px;
+    line-height: 1.6;
+}
+.ls-cron-legend-pill.sync  { background: #f1f5f9; color: #475569; }
+.ls-cron-legend-pill.async { background: #fef3c7; color: #92400e; }
+.ls-cron-legend-sep { color: #cbd5e1; font-size: 12px; }
+</style>
+
+<!-- ─── Cron Jobs ──────────────────────────────────────────── -->
+<div class="ls-panel ls-mt-6">
+    <div class="ls-panel-header">
+        <div>
+            <h2 class="ls-panel-title"><?= htmlspecialchars($t('dashboard_cron_title')) ?></h2>
+            <div class="ls-cron-legend" style="display: none;">
+                <span class="ls-cron-legend-pill sync"
+                      title="<?= htmlspecialchars($t('dashboard_cron_run_due_tooltip')) ?>">
+                    ▶ Run Due Now &mdash; synchronous
+                </span>
+                <span class="ls-cron-legend-sep">·</span>
+                <span class="ls-cron-legend-pill async"
+                      title="<?= htmlspecialchars($t('dashboard_cron_force_all_tooltip')) ?>">
+                    ⏳ Force Run &mdash; async queue
+                </span>
+            </div>
+        </div>
+        <div class="ls-actions">
+            <!-- Run Due Now — always synchronous, interval-gated, never queued -->
+            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=dashboard&do=run-scheduler') ?>" style="display:none;">
+                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                <button type="submit" class="ls-btn ls-btn-secondary ls-btn-sm"
+                        title="<?= htmlspecialchars($t('dashboard_cron_run_due_tooltip')) ?>">
+                    <?= htmlspecialchars($t('dashboard_cron_run_due')) ?>
+                </button>
+            </form>
+
+            <?php if ($forceRunQueued): ?>
+                <!-- Queue active — show disabled indicator instead of the clickable button -->
+                <button type="button" class="ls-btn ls-btn-sm ls-btn-queue-active" disabled
+                        title="<?= htmlspecialchars($t('dashboard_cron_queue_notice')) ?>">
+                    <span class="ls-q-dot"></span>
+                    <?= htmlspecialchars($t('dashboard_cron_force_all')) ?> &mdash; Queued
+                </button>
+            <?php else: ?>
+                <!-- Normal state — queue a force-run-all on the next cron tick -->
+                <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=dashboard&do=force-run-all') ?>" style="display:inline;"
+                      onsubmit="return confirm('<?= htmlspecialchars($t('dashboard_cron_force_all_confirm'), ENT_QUOTES) ?>');">
+                    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                    <button type="submit" class="ls-btn ls-btn-primary ls-btn-sm"
+                            title="<?= htmlspecialchars($t('dashboard_cron_force_all_tooltip')) ?>">
+                        <?= htmlspecialchars($t('dashboard_cron_force_all')) ?>
+                    </button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <?php if ($forceRunQueued): ?>
+    <!-- Queue-active notice banner — disappears automatically after cron processes the flag -->
+    <div class="ls-queue-banner">
+        <span class="ls-queue-pulse"></span>
+        <div><?= $t('dashboard_cron_queue_notice') ?></div>
+    </div>
+    <?php endif; ?>
+
+    <?php if (empty($jobs)): ?>
+        <div class="ls-panel-body"><p class="ls-empty"><?= htmlspecialchars($t('dashboard_cron_empty')) ?></p></div>
+    <?php else: ?>
+        <table class="ls-table" data-ls-cron-table>
+            <thead>
+                <tr>
+                    <th><?= htmlspecialchars($t('dashboard_cron_col_job')) ?></th>
+                    <th><?= htmlspecialchars($t('dashboard_cron_col_interval')) ?></th>
+                    <th><?= htmlspecialchars($t('dashboard_cron_col_last_run')) ?></th>
+                    <th><?= htmlspecialchars($t('dashboard_cron_col_affected')) ?></th>
+                    <th><?= htmlspecialchars($t('dashboard_cron_col_next_due')) ?></th>
+                    <th><?= htmlspecialchars($t('dashboard_cron_col_progress')) ?></th>
+                    <th><?= htmlspecialchars($t('common_status')) ?></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($jobs as $j): ?>
+                <tr data-ls-cron-row="<?= htmlspecialchars($j['name']) ?>">
+                    <td>
+                        <strong><?= htmlspecialchars($t('cronjob_' . $j['name'])) ?></strong>
+                        <div class="ls-mono ls-muted"><?= htmlspecialchars($j['name']) ?></div>
+                    </td>
+                    <td><?= (int) $j['interval_hours'] ?>h</td>
+                    <td>
+                        <?php if ($j['last_run']): ?>
+                            <span class="ls-mono"><?= htmlspecialchars($j['last_run']) ?></span>
+                            <div class="ls-muted ls-mono" style="font-size:11px;">
+                                <?= htmlspecialchars($humanAge($j['last_run'])) ?><?php if (!empty($j['last_duration_ms'])): ?> · <?= htmlspecialchars($t('dashboard_cron_took')) ?> <?= htmlspecialchars($humanDur($j['last_duration_ms'])) ?><?php endif; ?>
+                            </div>
+                        <?php else: ?>
+                            <span class="ls-muted"><?= htmlspecialchars($t('dashboard_cron_never')) ?></span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="ls-mono ls-cron-affected-cell"><?= $j['last_affected'] !== null ? number_format((int) $j['last_affected']) : '<span class="ls-muted">—</span>' ?></td>
+                    <td>
+                        <?php if ($j['next_run']): ?>
+                            <span class="ls-mono"><?= htmlspecialchars($humanFuture($j['next_run'])) ?></span>
+                            <div class="ls-muted ls-mono" style="font-size:11px;"><?= htmlspecialchars($j['next_run']) ?></div>
+                        <?php else: ?>
+                            <span class="ls-badge ls-badge-amber"><?= htmlspecialchars($t('dashboard_cron_overdue')) ?></span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="ls-cron-progress-cell">
+                        <div class="ls-cprog" style="display:none;">
+                            <div class="ls-cprog-track"><div class="ls-cprog-fill" style="width:0%;"></div></div>
+                            <div class="ls-cprog-label ls-mono"></div>
+                        </div>
+                        <span class="ls-cprog-idle ls-muted">—</span>
+                    </td>
+                    <td class="ls-cron-status-cell">
+                        <?php if ($j['last_status'] === 'success'): ?>
+                            <span class="ls-badge ls-badge-green"><?= htmlspecialchars($t('dashboard_cron_success')) ?></span>
+                        <?php elseif ($j['last_status'] === 'failed'): ?>
+                            <span class="ls-badge ls-badge-red"><?= htmlspecialchars($t('dashboard_cron_failed')) ?></span>
+                        <?php elseif ($j['last_status'] === 'running'): ?>
+                            <span class="ls-badge ls-badge-amber"><?= htmlspecialchars($t('dashboard_cron_running')) ?></span>
+                        <?php else: ?>
+                            <span class="ls-muted">—</span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</div>
+
+<!-- ─── Live cron progress (Option B) — styles + poller ─────────────────── -->
+<style>
+.ls-cprog { min-width: 160px; }
+.ls-cprog-track { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.ls-cprog-fill { height: 100%; background: #3b82f6; border-radius: 999px; transition: width .4s ease; }
+.ls-cprog-fill.indeterminate { width: 40% !important; animation: ls-cprog-ind 1.1s ease-in-out infinite; }
+@keyframes ls-cprog-ind { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+.ls-cprog-label { font-size: 11px; color: #475569; margin-top: 4px; }
+</style>
+<script>
+(function () {
+    var STATUS_URL = <?= json_encode($baseUrl . '&action=dashboard&do=cron-status') ?>;
+    var POLL_MS = 3000;
+    var L = {
+        success:  <?= json_encode($t('dashboard_cron_success')) ?>,
+        failed:   <?= json_encode($t('dashboard_cron_failed')) ?>,
+        running:  <?= json_encode($t('dashboard_cron_running')) ?>,
+        stalled:  <?= json_encode($t('dashboard_cron_stalled')) ?>,
+        starting: <?= json_encode($t('dashboard_cron_starting')) ?>
+    };
+    var table = document.querySelector('[data-ls-cron-table]');
+    if (!table || !window.fetch) { return; }
+    var timer = null;
+
+    function badge(cell, cls, text) {
+        if (!cell) { return; }
+        var span = document.createElement('span');
+        span.className = 'ls-badge ' + cls;
+        span.textContent = text;
+        cell.innerHTML = '';
+        cell.appendChild(span);
+    }
+    function muted(cell) {
+        if (!cell) { return; }
+        cell.innerHTML = '<span class="ls-muted">—</span>';
+    }
+    function clamp(p) { return Math.max(0, Math.min(100, p)); }
+
+    function render(data) {
+        (data.jobs || []).forEach(function (job) {
+            var row = table.querySelector('tr[data-ls-cron-row="' + job.name + '"]');
+            if (!row) { return; }
+            var wrap = row.querySelector('.ls-cprog');
+            var idle = row.querySelector('.ls-cprog-idle');
+            var fill = row.querySelector('.ls-cprog-fill');
+            var label = row.querySelector('.ls-cprog-label');
+            var statusCell = row.querySelector('.ls-cron-status-cell');
+            var affCell = row.querySelector('.ls-cron-affected-cell');
+
+            if (job.running) {
+                if (wrap) { wrap.style.display = ''; }
+                if (idle) { idle.style.display = 'none'; }
+                if (job.total && job.percent !== null && job.percent !== undefined) {
+                    var p = clamp(job.percent);
+                    if (fill) { fill.classList.remove('indeterminate'); fill.style.width = p + '%'; }
+                    if (label) { label.textContent = p + '% (' + (job.processed || 0) + ' / ' + job.total + ')'; }
+                } else {
+                    if (fill) { fill.classList.add('indeterminate'); }
+                    if (label) { label.textContent = job.processed ? (job.processed + '…') : L.starting; }
+                }
+                badge(statusCell, 'ls-badge-amber', L.running);
+            } else {
+                if (wrap) { wrap.style.display = 'none'; }
+                if (idle) { idle.style.display = ''; }
+                if (job.stale) {
+                    badge(statusCell, 'ls-badge-red', L.stalled);
+                } else if (job.last_status === 'success') {
+                    badge(statusCell, 'ls-badge-green', L.success);
+                } else if (job.last_status === 'failed') {
+                    badge(statusCell, 'ls-badge-red', L.failed);
+                } else if (job.last_status === 'running') {
+                    badge(statusCell, 'ls-badge-amber', L.running);
+                } else {
+                    muted(statusCell);
+                }
+                if (affCell && job.last_affected !== null && job.last_affected !== undefined) {
+                    affCell.textContent = Number(job.last_affected).toLocaleString();
+                }
+            }
+        });
+    }
+
+    var sawQueue = false;   // a Force Run was pending/running during this page's life
+    var failures = 0;       // consecutive fetch/parse failures — bound the blind retry
+
+    function schedule(active) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (active) { timer = setTimeout(poll, POLL_MS); }
+    }
+    function poll() {
+        fetch(STATUS_URL, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
+            .then(function (data) {
+                failures = 0;
+                render(data);
+                if (data.force_run_queued) { sawQueue = true; }
+                var active = !!(data.any_running || data.force_run_queued);
+                if (active) {
+                    schedule(true);
+                } else if (sawQueue) {
+                    // A forced batch we were watching has finished — reload once
+                    // so the server-rendered controls (queued button/banner) and
+                    // last-execution details (result, affected, duration) refresh.
+                    window.location.reload();
+                } else {
+                    schedule(false); // idle dashboard, or a scheduled run already
+                                     // reflected live — stop quietly.
+                }
+            })
+            .catch(function () {
+                // Bounded retry: don't loop forever against a broken endpoint.
+                if (++failures <= 5) { schedule(true); }
+            });
+    }
+    poll(); // immediate first fetch populates the column, then self-paces
+})();
+</script>
+
+<!-- ─── Phase 9.10 — Tier upgrade paths (dual-metric admin reference) ─────
+     Replaces the obsolete development-phases list. Mirrors the client-side
+     dual-track model so admins see exactly what each tier requires under
+     BOTH metrics, with live USD-derived base-currency thresholds. ─────── -->
+<div class="ls-panel ls-mt-6">
+    <div class="ls-panel-header">
+        <h2 class="ls-panel-title">Tier upgrade paths</h2>
+        <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+            How clients reach each tier — either path (Total Spend OR Wallet Balance) qualifies.
+        </p>
+    </div>
+    <div class="ls-panel-body">
+    <?php if (empty($tierUpgradePaths)): ?>
+        <p class="ls-muted" style="margin:0;">No active tiers configured yet, or USD rate unavailable.</p>
+    <?php else: ?>
+        <style>
+            .ls-tier-paths { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
+            .ls-tier-paths th { text-align:left; padding:10px 12px; background:#f6f9fc; color:#64748b; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; font-size:11px; border-bottom:1px solid #e2e8f0; }
+            .ls-tier-paths td { padding:14px 12px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+            .ls-tier-paths tr:last-child td { border-bottom:none; }
+            .ls-tier-paths .tier-cell { display:flex; align-items:center; gap:10px; font-weight:700; color:#0f172a; }
+            .ls-tier-paths .tier-dot { width:14px; height:14px; border-radius:50%; flex-shrink:0; }
+            .ls-tier-paths .metric-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:#f1f5f9; color:#334155; font-weight:600; font-size:12px; }
+            .ls-tier-paths .metric-chip i { color:#64748b; font-size:11px; }
+            .ls-tier-paths .metric-chip.spend { background:rgba(83,116,185,0.10); color:#3851a5; }
+            .ls-tier-paths .metric-chip.spend i { color:#3851a5; }
+            .ls-tier-paths .metric-chip.wallet { background:rgba(39,174,96,0.10); color:#15803d; }
+            .ls-tier-paths .metric-chip.wallet i { color:#15803d; }
+            .ls-tier-paths .metric-chip.disabled { background:#f3f4f6; color:#9ca3af; }
+            .ls-tier-paths .or-pill { display:inline-flex; align-items:center; justify-content:center; padding:0 8px; height:22px; border:1px dashed #cbd5e1; border-radius:999px; color:#94a3b8; font-size:10px; font-weight:700; letter-spacing:0.05em; margin:0 6px; }
+            .ls-tier-paths .window-text { color:#64748b; font-size:12px; }
+            .ls-tier-paths .count-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; background:#eef2ff; color:#3851a5; font-weight:600; font-size:12px; }
+        </style>
+        <table class="ls-tier-paths">
+            <thead>
+                <tr>
+                    <th>Tier</th>
+                    <th>Path to qualify</th>
+                    <th>Evaluation window</th>
+                    <th style="text-align:right;">Members</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($tierUpgradePaths as $tier): ?>
+                <tr>
+                    <td>
+                        <div class="tier-cell">
+                            <span class="tier-dot" style="background:<?= htmlspecialchars($tier->color) ?>;"></span>
+                            <?= htmlspecialchars($tier->name) ?>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="metric-chip spend" title="Total qualifying purchases in the evaluation window">
+                            <i class="fas fa-coins"></i>
+                            Spend ≥ <?= number_format((int) round($tier->min_threshold_base), 0) ?>
+                            <?= $baseSymbol !== '' ? ' ' . htmlspecialchars($baseSymbol) : '' ?>
+                        </span>
+                        <?php if ($tier->wallet_shortcut): ?>
+                            <span class="or-pill">OR</span>
+                            <span class="metric-chip wallet" title="WHMCS wallet balance at evaluation time">
+                                <i class="fas fa-wallet"></i>
+                                Wallet ≥ <?= number_format((int) round($tier->min_threshold_base), 0) ?>
+                                <?= $baseSymbol !== '' ? ' ' . htmlspecialchars($baseSymbol) : '' ?>
+                            </span>
+                        <?php else: ?>
+                            <span class="or-pill">·</span>
+                            <span class="metric-chip disabled" title="Wallet shortcut disabled for this tier">
+                                <i class="fas fa-ban"></i>
+                                Wallet shortcut off
+                            </span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="window-text">
+                        Last <?= (int) $tier->evaluation_window_days ?> days
+                    </td>
+                    <td style="text-align:right;">
+                        <span class="count-pill"><?= number_format((int) $tier->client_count) ?></span>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        <p style="margin:14px 0 0; color:#64748b; font-size:12px;">
+            <i class="fas fa-info-circle"></i>
+            Either path qualifies — a client meeting <strong>EITHER</strong> the Spend or Wallet threshold within the window earns the tier.
+            Thresholds shown are live (USD rate × tier <code>min_purchase_usd</code>, rounded).
+        </p>
+    <?php endif; ?>
+    </div>
+</div>

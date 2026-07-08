@@ -1,0 +1,511 @@
+<?php
+/**
+ * Phase 11.3 — Audit Log viewer.
+ *
+ * Single-page operational debug tool. URL-state-driven so any filter
+ * combo can be shared via copy-paste of the address bar.
+ *
+ * @var object[]            $rows
+ * @var int                 $total
+ * @var int                 $page
+ * @var int                 $totalPages
+ * @var int|null            $prevPage
+ * @var int|null            $nextPage
+ * @var array               $filters
+ * @var array               $eventGroups
+ * @var array               $summary
+ * @var bool                $masterEnabled
+ * @var int                 $retentionDays
+ */
+
+$activeEventTypes = isset($filters['event_types']) && is_array($filters['event_types'])
+    ? $filters['event_types']
+    : [];
+
+// Build a query-string preserving filters but stripping pagination —
+// used for filter-pill remove links and the per-page export button.
+$filterParams = $filters;
+unset($filterParams['_csrf']);
+$baseFiltered = $baseUrl . '&action=audit-log&' . http_build_query($filterParams);
+
+// Severity colour map for the chips.
+$sevClass = [
+    'info'    => 'ls-audit-sev-info',
+    'warning' => 'ls-audit-sev-warning',
+    'error'   => 'ls-audit-sev-error',
+];
+
+// Event-type domain colour map (groups in AuditEvents::groups()).
+$eventDomain = function ($eventType) {
+    $dot = strpos($eventType, '.');
+    return $dot === false ? 'other' : substr($eventType, 0, $dot);
+};
+?>
+
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($t('audit_log_title')) ?></h1>
+        <p class="ls-page-subtitle"><?= htmlspecialchars($t('audit_log_subtitle')) ?></p>
+    </div>
+    <div class="ls-page-header-actions">
+        <a class="ls-btn ls-btn-secondary"
+           href="<?= htmlspecialchars($baseFiltered . '&do=export-csv') ?>">
+            <?= htmlspecialchars($t('audit_log_export_csv')) ?>
+        </a>
+        <?php /* Phase 15 — "Clear All" is rendered ONLY for WHMCS Full
+                 Administrators holding the PURGE_AUDIT_LOG scope. The
+                 controller enforces both again on POST. */ ?>
+        <?php if (!empty($canPurge)): ?>
+            <button type="button" class="ls-btn ls-btn-danger" onclick="lsToggleClearPanel(true)">
+                <?= htmlspecialchars($t('audit_log_clear_btn')) ?>
+            </button>
+        <?php endif; ?>
+    </div>
+</div>
+
+<?php if (!empty($canPurge)): ?>
+<div id="ls-audit-clear-panel" class="ls-audit-clear-panel" style="display:none;">
+    <div class="ls-audit-clear-card">
+        <h3 class="ls-audit-clear-title"><?= htmlspecialchars($t('audit_log_clear_confirm_title')) ?></h3>
+        <p class="ls-audit-clear-msg">
+            <?= sprintf(
+                htmlspecialchars($t('audit_log_clear_confirm_msg')),
+                '<strong>' . number_format((int) $summary['total']) . '</strong>'
+            ) ?>
+        </p>
+        <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=audit-log&do=clear-all') ?>">
+            <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+            <label class="ls-audit-clear-check">
+                <input type="checkbox" id="ls-audit-clear-ack"
+                       onchange="document.getElementById('ls-audit-clear-submit').disabled = !this.checked;">
+                <span><?= htmlspecialchars($t('audit_log_clear_confirm_ack')) ?></span>
+            </label>
+            <div class="ls-audit-clear-actions">
+                <button type="button" class="ls-btn ls-btn-secondary" onclick="lsToggleClearPanel(false)">
+                    <?= htmlspecialchars($t('audit_log_clear_cancel')) ?>
+                </button>
+                <button type="submit" id="ls-audit-clear-submit" class="ls-btn ls-btn-danger" disabled>
+                    <?= htmlspecialchars($t('audit_log_clear_confirm_btn')) ?>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<style>
+.ls-audit-clear-panel { margin: 0 0 18px; }
+.ls-audit-clear-card {
+    border: 1px solid #fecaca; background: #fef2f2; border-radius: 10px;
+    padding: 18px 20px; max-width: 640px;
+}
+.ls-audit-clear-title { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: #991b1b; }
+.ls-audit-clear-msg   { margin: 0 0 14px; font-size: 13px; color: #7f1d1d; line-height: 1.55; }
+.ls-audit-clear-check { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; user-select: none; margin-bottom: 14px; }
+.ls-audit-clear-check input { margin-top: 2px; flex-shrink: 0; cursor: pointer; }
+.ls-audit-clear-check span  { font-size: 13px; color: #7f1d1d; line-height: 1.45; }
+.ls-audit-clear-actions { display: flex; gap: 10px; }
+.ls-btn-danger { background: #dc2626; color: #fff; border-color: #b91c1c; }
+.ls-btn-danger:hover { background: #b91c1c; }
+.ls-btn-danger:disabled { opacity: .5; cursor: not-allowed; }
+</style>
+<script>
+function lsToggleClearPanel(show) {
+    var p = document.getElementById('ls-audit-clear-panel');
+    if (!p) { return; }
+    p.style.display = show ? '' : 'none';
+    if (!show) {
+        var cb = document.getElementById('ls-audit-clear-ack');
+        var sb = document.getElementById('ls-audit-clear-submit');
+        if (cb) { cb.checked = false; }
+        if (sb) { sb.disabled = true; }
+    } else {
+        p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
+</script>
+<?php endif; ?>
+
+<?php if (!$masterEnabled): ?>
+    <div class="ls-audit-banner ls-audit-banner-disabled">
+        <strong><?= htmlspecialchars($t('audit_log_disabled_title')) ?></strong>
+        <span><?= $t('audit_log_disabled_msg_html') /* trusted markup */ ?></span>
+    </div>
+<?php endif; ?>
+
+<div class="ls-audit-summary">
+    <div class="ls-audit-summary-card">
+        <div class="ls-audit-summary-label"><?= htmlspecialchars($t('audit_log_total_rows')) ?></div>
+        <div class="ls-audit-summary-value"><?= number_format((int) $summary['total']) ?></div>
+    </div>
+    <div class="ls-audit-summary-card ls-audit-summary-info">
+        <div class="ls-audit-summary-label">Info</div>
+        <div class="ls-audit-summary-value"><?= number_format((int) $summary['by_severity']['info']) ?></div>
+    </div>
+    <div class="ls-audit-summary-card ls-audit-summary-warning">
+        <div class="ls-audit-summary-label">Warning</div>
+        <div class="ls-audit-summary-value"><?= number_format((int) $summary['by_severity']['warning']) ?></div>
+    </div>
+    <div class="ls-audit-summary-card ls-audit-summary-error">
+        <div class="ls-audit-summary-label">Error</div>
+        <div class="ls-audit-summary-value"><?= number_format((int) $summary['by_severity']['error']) ?></div>
+    </div>
+    <div class="ls-audit-summary-card ls-audit-summary-meta">
+        <div class="ls-audit-summary-label"><?= htmlspecialchars($t('audit_log_retention_label')) ?></div>
+        <div class="ls-audit-summary-value"><?= (int) $retentionDays ?>d</div>
+    </div>
+</div>
+
+<form method="get" action="<?= htmlspecialchars($baseUrl) ?>" class="ls-audit-filters">
+    <input type="hidden" name="module" value="loyaltySystem">
+    <input type="hidden" name="action" value="audit-log">
+
+    <div class="ls-audit-filter-grid">
+        <label class="ls-audit-filter">
+            <span class="ls-audit-filter-label"><?= htmlspecialchars($t('audit_log_filter_client')) ?></span>
+            <input type="number" name="client_id" min="1" inputmode="numeric"
+                   class="ls-input"
+                   value="<?= isset($filters['client_id']) ? (int) $filters['client_id'] : '' ?>"
+                   placeholder="42">
+        </label>
+
+        <label class="ls-audit-filter">
+            <span class="ls-audit-filter-label"><?= htmlspecialchars($t('audit_log_filter_severity')) ?></span>
+            <select name="severity" class="ls-input ls-select">
+                <option value=""><?= htmlspecialchars($t('audit_log_filter_severity_any')) ?></option>
+                <?php foreach (['info', 'warning', 'error'] as $sev): ?>
+                    <option value="<?= $sev ?>" <?= (($filters['severity'] ?? '') === $sev) ? 'selected' : '' ?>>
+                        <?= ucfirst($sev) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+
+        <label class="ls-audit-filter">
+            <span class="ls-audit-filter-label"><?= htmlspecialchars($t('audit_log_filter_from')) ?></span>
+            <input type="date" name="from_date" class="ls-input"
+                   value="<?= htmlspecialchars((string) ($filters['from_date'] ?? '')) ?>">
+        </label>
+
+        <label class="ls-audit-filter">
+            <span class="ls-audit-filter-label"><?= htmlspecialchars($t('audit_log_filter_to')) ?></span>
+            <input type="date" name="to_date" class="ls-input"
+                   value="<?= htmlspecialchars((string) ($filters['to_date'] ?? '')) ?>">
+        </label>
+
+        <label class="ls-audit-filter ls-audit-filter-search">
+            <span class="ls-audit-filter-label"><?= htmlspecialchars($t('audit_log_filter_search')) ?></span>
+            <input type="search" name="search" class="ls-input"
+                   value="<?= htmlspecialchars((string) ($filters['search'] ?? '')) ?>"
+                   placeholder="<?= htmlspecialchars($t('audit_log_filter_search_placeholder')) ?>">
+        </label>
+    </div>
+
+    <details class="ls-audit-event-types" <?= !empty($activeEventTypes) ? 'open' : '' ?>>
+        <summary><?= htmlspecialchars($t('audit_log_filter_event_types')) ?>
+            <?php if (!empty($activeEventTypes)): ?>
+                <span class="ls-audit-event-count"><?= count($activeEventTypes) ?></span>
+            <?php endif; ?>
+        </summary>
+        <div class="ls-audit-event-groups">
+            <?php foreach ($eventGroups as $domain => $events): ?>
+                <div class="ls-audit-event-group ls-audit-event-group-<?= htmlspecialchars($domain) ?>">
+                    <div class="ls-audit-event-group-title"><?= htmlspecialchars($domain) ?></div>
+                    <?php foreach ($events as $ev): ?>
+                        <label class="ls-audit-event-check">
+                            <input type="checkbox" name="event_types[]" value="<?= htmlspecialchars($ev) ?>"
+                                <?= in_array($ev, $activeEventTypes, true) ? 'checked' : '' ?>>
+                            <span><?= htmlspecialchars($ev) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </details>
+
+    <div class="ls-audit-filter-actions">
+        <button type="submit" class="ls-btn ls-btn-primary"><?= htmlspecialchars($t('audit_log_apply_filters')) ?></button>
+        <a href="<?= htmlspecialchars($baseUrl . '&action=audit-log') ?>" class="ls-btn ls-btn-secondary">
+            <?= htmlspecialchars($t('audit_log_clear_filters')) ?>
+        </a>
+        <span class="ls-audit-result-count">
+            <?= sprintf($t('audit_log_result_count'), number_format((int) $total)) ?>
+        </span>
+    </div>
+</form>
+
+<div class="ls-audit-table-wrap">
+    <table class="ls-audit-table">
+        <thead>
+            <tr>
+                <th class="ls-col-time"><?= htmlspecialchars($t('audit_log_col_time')) ?></th>
+                <th class="ls-col-event"><?= htmlspecialchars($t('audit_log_col_event')) ?></th>
+                <th class="ls-col-client"><?= htmlspecialchars($t('audit_log_col_client')) ?></th>
+                <th class="ls-col-amount"><?= htmlspecialchars($t('audit_log_col_amount')) ?></th>
+                <th class="ls-col-related"><?= htmlspecialchars($t('audit_log_col_related')) ?></th>
+                <th class="ls-col-message"><?= htmlspecialchars($t('audit_log_col_message')) ?></th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php if (empty($rows)): ?>
+                <tr><td colspan="6" class="ls-audit-empty"><?= htmlspecialchars($t('audit_log_empty')) ?></td></tr>
+            <?php else: ?>
+                <?php foreach ($rows as $row):
+                    $sev = (string) $row->severity;
+                    $sevCls = $sevClass[$sev] ?? 'ls-audit-sev-info';
+                    $domain = $eventDomain((string) $row->event_type);
+                    // Pretty-print the context JSON for the expansion.
+                    $contextPretty = '';
+                    if (!empty($row->context)) {
+                        $decoded = json_decode((string) $row->context, true);
+                        if (is_array($decoded)) {
+                            $contextPretty = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                        } else {
+                            $contextPretty = (string) $row->context;
+                        }
+                    }
+                    $teaser = '';
+                    if (!empty($row->message)) {
+                        $teaser = (string) $row->message;
+                    } elseif (!empty($row->context)) {
+                        $teaser = mb_substr((string) $row->context, 1, 80) . '…';
+                    }
+                ?>
+                    <tr class="ls-audit-row ls-audit-domain-<?= htmlspecialchars($domain) ?>"
+                        data-id="<?= (int) $row->id ?>">
+                        <td class="ls-col-time">
+                            <span title="<?= htmlspecialchars((string) $row->created_at) ?>">
+                                <?= htmlspecialchars(date('M d, H:i:s', strtotime((string) $row->created_at))) ?>
+                            </span>
+                        </td>
+                        <td class="ls-col-event">
+                            <span class="ls-audit-sev-chip <?= htmlspecialchars($sevCls) ?>"><?= htmlspecialchars($sev) ?></span>
+                            <code class="ls-audit-event-name"><?= htmlspecialchars((string) $row->event_type) ?></code>
+                        </td>
+                        <td class="ls-col-client">
+                            <?php if ($row->client_id): ?>
+                                <a href="clientssummary.php?userid=<?= (int) $row->client_id ?>" target="_blank">
+                                    #<?= (int) $row->client_id ?>
+                                </a>
+                            <?php else: ?>
+                                <span class="ls-audit-muted">—</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="ls-col-amount">
+                            <?= $row->amount !== null ? number_format((float) $row->amount, 2) : '<span class="ls-audit-muted">—</span>' ?>
+                        </td>
+                        <td class="ls-col-related">
+                            <?php if ($row->related_type && $row->related_id): ?>
+                                <?= htmlspecialchars((string) $row->related_type) ?>#<?= (int) $row->related_id ?>
+                            <?php else: ?>
+                                <span class="ls-audit-muted">—</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="ls-col-message">
+                            <?php if ($contextPretty !== '' || $teaser !== ''): ?>
+                                <details class="ls-audit-expand">
+                                    <summary><?= htmlspecialchars($teaser) ?></summary>
+                                    <pre class="ls-audit-context"><?= htmlspecialchars($contextPretty) ?></pre>
+                                </details>
+                            <?php else: ?>
+                                <span class="ls-audit-muted">—</span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </tbody>
+    </table>
+</div>
+
+<?php if ($totalPages > 1): ?>
+    <div class="ls-audit-pagination">
+        <span class="ls-audit-page-info">
+            <?= sprintf($t('audit_log_page_of'), $page, $totalPages) ?>
+        </span>
+        <?php if ($prevPage): ?>
+            <a class="ls-btn ls-btn-secondary"
+               href="<?= htmlspecialchars($baseFiltered . '&page=' . $prevPage) ?>">
+                ← <?= htmlspecialchars($t('audit_log_page_prev')) ?>
+            </a>
+        <?php endif; ?>
+        <?php if ($nextPage): ?>
+            <a class="ls-btn ls-btn-secondary"
+               href="<?= htmlspecialchars($baseFiltered . '&page=' . $nextPage) ?>">
+                <?= htmlspecialchars($t('audit_log_page_next')) ?> →
+            </a>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
+
+<style>
+/* Phase 11.3 — Audit Log page styling. Same design language as the
+   rollout tab (rounded-card stats, soft borders, controlled palette).
+   Designed to scan-read at speed during incident debugging. */
+
+.ls-page-header-actions { margin-left: auto; }
+
+.ls-audit-banner {
+    padding: 14px 18px;
+    border-radius: 10px;
+    margin: 0 0 18px;
+    border: 1px solid #fcd34d;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 14px;
+    display: flex; flex-direction: column; gap: 4px;
+}
+.ls-audit-banner-disabled strong { color: #92400e; }
+
+.ls-audit-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+}
+.ls-audit-summary-card {
+    padding: 12px 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #ffffff;
+}
+.ls-audit-summary-label {
+    font-size: 11.5px; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;
+    margin-bottom: 4px; font-weight: 600;
+}
+.ls-audit-summary-value { font-size: 22px; font-weight: 700; color: #0f172a; }
+.ls-audit-summary-info    { border-color: #bfdbfe; background: #eff6ff; }
+.ls-audit-summary-info    .ls-audit-summary-label { color: #1e40af; }
+.ls-audit-summary-warning { border-color: #fcd34d; background: #fffbeb; }
+.ls-audit-summary-warning .ls-audit-summary-label { color: #92400e; }
+.ls-audit-summary-error   { border-color: #fca5a5; background: #fef2f2; }
+.ls-audit-summary-error   .ls-audit-summary-label { color: #991b1b; }
+.ls-audit-summary-meta    { background: #f1f5f9; border-color: #cbd5e1; }
+
+.ls-audit-filters {
+    padding: 16px 18px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+    margin-bottom: 18px;
+}
+.ls-audit-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.ls-audit-filter { display: flex; flex-direction: column; gap: 4px; }
+.ls-audit-filter-label { font-size: 12px; color: #475569; font-weight: 600; }
+.ls-audit-filter-search { grid-column: 1 / -1; }
+
+.ls-audit-event-types {
+    border-top: 1px solid #e2e8f0;
+    padding-top: 12px;
+    margin-bottom: 12px;
+}
+.ls-audit-event-types summary {
+    cursor: pointer; font-size: 13px; color: #1e293b; font-weight: 600; padding: 4px 0;
+    list-style: revert;
+}
+.ls-audit-event-count {
+    display: inline-block;
+    min-width: 22px; padding: 0 6px;
+    background: #3b82f6; color: #ffffff; border-radius: 11px;
+    font-size: 11px; text-align: center; margin-left: 6px;
+}
+.ls-audit-event-groups {
+    margin-top: 10px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+}
+.ls-audit-event-group {
+    padding: 10px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+.ls-audit-event-group-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    color: #64748b; letter-spacing: 0.06em; margin-bottom: 8px;
+}
+.ls-audit-event-check {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12.5px; color: #334155; padding: 3px 0;
+    cursor: pointer;
+}
+.ls-audit-event-check code, .ls-audit-event-check span { font-family: 'SFMono-Regular', Menlo, monospace; font-size: 11.5px; }
+
+.ls-audit-filter-actions {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.ls-audit-result-count { margin-left: auto; font-size: 13px; color: #64748b; }
+
+.ls-audit-table-wrap {
+    border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;
+    background: #ffffff;
+}
+.ls-audit-table {
+    width: 100%; border-collapse: collapse; font-size: 13px;
+}
+.ls-audit-table thead th {
+    text-align: left; padding: 10px 12px;
+    background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+    color: #64748b; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em;
+}
+.ls-audit-table tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #f1f5f9;
+    vertical-align: top;
+}
+.ls-audit-row:hover td { background: #f8fafc; }
+.ls-col-time   { white-space: nowrap; color: #475569; font-variant-numeric: tabular-nums; }
+.ls-col-event  { white-space: nowrap; }
+.ls-col-client { white-space: nowrap; }
+.ls-col-amount { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.ls-col-related { white-space: nowrap; color: #475569; }
+.ls-col-message { width: 100%; }
+
+.ls-audit-sev-chip {
+    display: inline-block; padding: 2px 8px;
+    border-radius: 99px; font-size: 10.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em;
+    margin-right: 8px;
+}
+.ls-audit-sev-info    { background: #dbeafe; color: #1e40af; }
+.ls-audit-sev-warning { background: #fef3c7; color: #92400e; }
+.ls-audit-sev-error   { background: #fee2e2; color: #991b1b; }
+
+.ls-audit-event-name {
+    font-family: 'SFMono-Regular', Menlo, monospace; font-size: 12px;
+    color: #0f172a; background: #f1f5f9; padding: 1px 6px; border-radius: 4px;
+}
+
+.ls-audit-muted { color: #94a3b8; }
+
+.ls-audit-expand summary {
+    cursor: pointer; color: #334155;
+    list-style: revert;
+}
+.ls-audit-expand[open] summary { color: #0f172a; font-weight: 600; }
+.ls-audit-context {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    background: #0f172a; color: #e2e8f0;
+    border-radius: 6px;
+    font-family: 'SFMono-Regular', Menlo, monospace; font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre-wrap; word-break: break-word;
+    overflow-x: auto;
+}
+
+.ls-audit-empty {
+    padding: 40px 20px;
+    text-align: center; color: #94a3b8;
+}
+
+.ls-audit-pagination {
+    display: flex; align-items: center; gap: 10px;
+    padding: 16px 0;
+}
+.ls-audit-page-info { color: #64748b; font-size: 13px; margin-right: auto; }
+</style>

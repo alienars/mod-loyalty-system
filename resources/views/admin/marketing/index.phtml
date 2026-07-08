@@ -1,0 +1,817 @@
+<?php
+/**
+ * Phase 19 — Marketing Segments Admin Page (Premium UI/UX)
+ *
+ * @var array $filterGroups   each: { key, label, filters[] }
+ * @var array $optionCatalogs keyed by options_key from the filter catalog
+ * @var array $recentJobs     recent export jobs for the current admin
+ * @var array $savedSegments  saved marketing segments for the current admin
+ * @var int   $streamThreshold
+ * @var string $rolloutModeLabel
+ */
+?>
+
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($t('marketing_page_title')) ?></h1>
+        <p class="ls-page-subtitle"><?= htmlspecialchars($t('marketing_page_subtitle')) ?></p>
+    </div>
+</div>
+
+<div class="ls-mk-rollout-notice">
+    <span class="ls-mk-rollout-dot"></span>
+    <?= sprintf(htmlspecialchars($t('marketing_rollout_scope')), '<strong>' . htmlspecialchars($rolloutModeLabel) . '</strong>') ?>
+</div>
+
+<style>
+/* Premium Bento Layout & Modern Aesthetics */
+.ls-bento {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+    gap: 24px;
+    margin-bottom: 30px;
+}
+.ls-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 24px;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+}
+.ls-card-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid #f1f5f9;
+}
+.ls-card-header h2, .ls-card-header h3 {
+    margin: 0; font-size: 1.25rem; color: #1e293b; font-weight: 600;
+}
+.ls-card-header p {
+    margin: 4px 0 0; font-size: 0.85rem; color: #64748b;
+}
+
+/* Modal Overrides */
+.ls-modal-content {
+    background: #fff; border-radius: 12px; padding: 24px; width: 500px; max-width: 90vw;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25); border: none;
+}
+
+/* Tables */
+.ls-table-modern { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.9rem; }
+.ls-table-modern th { text-align: left; padding: 12px 16px; background: #f8fafc; color: #475569; font-weight: 600; font-size: 0.8rem; border-bottom: 2px solid #e2e8f0; text-transform: uppercase; letter-spacing: 0.05em; }
+.ls-table-modern td { padding: 14px 16px; vertical-align: middle; border-bottom: 1px solid #f1f5f9; color: #334155; }
+.ls-table-modern tbody tr:hover td { background-color: #f8fafc; }
+
+/* Empty States */
+.ls-empty-state { text-align: center; padding: 40px 20px; }
+.ls-empty-state svg { width: 48px; height: 48px; color: #cbd5e1; margin-bottom: 16px; }
+.ls-empty-state p { color: #64748b; font-size: 0.95rem; margin: 0; }
+
+/* Existing Filter Builder Styles */
+.ls-mk-rollout-notice { display: flex; align-items: center; gap: 10px; padding: 12px 16px; margin-bottom: 18px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; color: #1e40af; font-size: 13.5px; }
+.ls-mk-rollout-dot { width: 10px; height: 10px; border-radius: 50%; background: #3b82f6; flex-shrink: 0; }
+.ls-mk-active { min-height: 60px; margin-bottom: 16px; padding: 12px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; }
+.ls-mk-active-empty { color: #94a3b8; font-size: 13px; text-align: center; padding: 8px 0; }
+.ls-mk-active-item { display: flex; align-items: center; gap: 8px; padding: 10px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 8px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.02); }
+.ls-mk-active-item-label { font-weight: 600; color: #0f172a; min-width: 140px; }
+.ls-mk-active-item-input { flex: 1; }
+.ls-mk-active-item-input input, .ls-mk-active-item-input select { width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
+.ls-mk-active-item-remove { background: #fee2e2; border: 0; color: #ef4444; cursor: pointer; width: 24px; height: 24px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: bold; transition: background 0.2s; }
+.ls-mk-active-item-remove:hover { background: #fca5a5; }
+
+.ls-mk-filter-picker summary { cursor: pointer; padding: 12px; font-weight: 600; color: #1e293b; background: #f1f5f9; border-radius: 8px; margin-top: 12px; }
+.ls-mk-filter-picker-groups { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-top: 12px; }
+.ls-mk-filter-group { padding: 16px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+.ls-mk-filter-group-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 12px; }
+.ls-mk-filter-add { display: flex; justify-content: space-between; align-items: center; width: 100%; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; font-size: 13px; color: #1e293b; cursor: pointer; text-align: left; transition: all 0.2s; }
+.ls-mk-filter-add:hover { background: #eff6ff; border-color: #bfdbfe; transform: translateY(-1px); box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+.ls-mk-cost { font-size: 10px; padding: 2px 6px; border-radius: 99px; font-weight: 700; }
+.ls-mk-cost-cheap { background: #d1fae5; color: #065f46; }
+.ls-mk-cost-medium { background: #fef3c7; color: #92400e; }
+.ls-mk-cost-expensive { background: #fee2e2; color: #991b1b; }
+
+.ls-mk-actions { display: flex; gap: 12px; margin: 24px 0 16px; padding-top: 20px; border-top: 1px solid #e2e8f0; }
+
+.ls-mk-preview-count { background: #eff6ff; color: #1e40af; padding: 6px 14px; border-radius: 99px; font-weight: 700; font-size: 14px; }
+.ls-mk-preview-sort { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 0 0 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
+.ls-mk-sort-select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; color: #1e293b; }
+
+.ls-mk-status { display: inline-block; padding: 4px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.ls-mk-status-pending  { background: #fef3c7; color: #92400e; }
+.ls-mk-status-running  { background: #dbeafe; color: #1e40af; }
+.ls-mk-status-complete { background: #d1fae5; color: #065f46; }
+.ls-mk-status-failed   { background: #fee2e2; color: #991b1b; }
+
+/* Delete Button */
+.ls-btn-del {
+    background: #fef2f2; border: 1px solid #fca5a5; color: #dc2626;
+    padding: 4px 10px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
+}
+.ls-btn-del:hover {
+    background: #fee2e2; border-color: #f87171; color: #b91c1c;
+}
+</style>
+
+<div class="ls-bento">
+
+    <!-- Segment Builder Card -->
+    <div class="ls-card" style="grid-column: 1 / -1;">
+        <form id="lsMarketingForm" method="post" action="<?= htmlspecialchars($baseUrl . '&action=marketing-segments&do=export') ?>">
+            <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+            <input type="hidden" name="filter_spec" id="lsMarketingFilterSpec" value='{"and":[]}'>
+
+            <div class="ls-card-header">
+                <div>
+                    <h2><?= htmlspecialchars($t('marketing_builder_title')) ?></h2>
+                    <p><?= htmlspecialchars($t('marketing_builder_sub')) ?></p>
+                </div>
+                <div style="display:flex; gap:12px;">
+                    <button type="button" class="ls-btn ls-btn-secondary" id="lsMarketingSaveBtn">
+                        <svg style="width:16px; height:16px; display:inline-block; vertical-align:text-bottom; margin-right:4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg>
+                        Save Current Segment
+                    </button>
+                    <button type="button" class="ls-btn ls-btn-secondary" id="lsMarketingClearBtn" style="color: #ef4444; border-color: #fecaca; background: #fff;">
+                        <svg style="width:16px; height:16px; display:inline-block; vertical-align:text-bottom; margin-right:4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        Reset Builder
+                    </button>
+                    <button type="button" id="lsMarketingPreviewBtn" class="ls-btn ls-btn-primary">
+                        <?= htmlspecialchars($t('marketing_run_preview')) ?>
+                    </button>
+                    <?php /* Phase 15 — Export CSV requires the EXPORT_MARKETING_DATA
+                            scope. Admins with only VIEW_MARKETING_SEGMENTS get the
+                            page + Preview but never see this button. The controller
+                            also blocks do=export server-side as defense in depth. */ ?>
+                    <?php if (!empty($canExport)): ?>
+                    <button type="submit" id="lsMarketingExportBtn" class="ls-btn ls-btn-success" disabled>
+                        <?= htmlspecialchars($t('marketing_export_csv')) ?>
+                    </button>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <div id="lsMarketingActiveFilters" class="ls-mk-active">
+                <div class="ls-mk-active-empty"><?= htmlspecialchars($t('marketing_no_filters_yet')) ?></div>
+            </div>
+
+            <button type="button" class="ls-btn ls-btn-secondary" id="lsMarketingAddFilterBtn" style="width: 100%; border: 1px dashed #cbd5e1; background: #f8fafc; color: #475569;">
+                + <?= htmlspecialchars($t('marketing_add_filter')) ?>
+            </button>
+
+            <details class="ls-mk-filter-picker" id="lsMarketingFilterPicker" style="display:none;">
+                <summary><?= htmlspecialchars($t('marketing_pick_filter')) ?></summary>
+                <div class="ls-mk-filter-picker-groups">
+                    <?php foreach ($filterGroups as $group): ?>
+                        <div class="ls-mk-filter-group">
+                            <div class="ls-mk-filter-group-title"><?= htmlspecialchars($group['label']) ?></div>
+                            <?php foreach ($group['filters'] as $f): ?>
+                                <button type="button" class="ls-mk-filter-add"
+                                        data-key="<?= htmlspecialchars($f['key']) ?>"
+                                        data-input="<?= htmlspecialchars($f['input_type']) ?>"
+                                        data-options="<?= htmlspecialchars($f['options_key'] ?? '') ?>"
+                                        data-label="<?= htmlspecialchars($f['label_text']) ?>"
+                                        data-help="<?= htmlspecialchars($f['help_text']) ?>"
+                                        data-cost="<?= htmlspecialchars($f['cost']) ?>">
+                                    <?= htmlspecialchars($f['label_text']) ?>
+                                    <span class="ls-mk-cost ls-mk-cost-<?= htmlspecialchars($f['cost']) ?>"><?= htmlspecialchars($f['cost']) ?></span>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </details>
+        </form>
+    </div>
+
+    <!-- Live Preview Card -->
+    <div class="ls-card">
+        <div class="ls-card-header">
+            <h3><?= htmlspecialchars($t('marketing_preview_title')) ?></h3>
+            <div class="ls-mk-preview-count" id="lsMarketingPreviewCount">—</div>
+        </div>
+
+        <div class="ls-mk-preview-sort">
+            <label style="font-weight:600; color:#475569; font-size:12px; text-transform:uppercase;"><?= htmlspecialchars($t('marketing_sort_by')) ?></label>
+            <select id="lsMarketingSortBy" class="ls-mk-sort-select">
+                <option value="client_id"><?= htmlspecialchars($t('marketing_sort_client_id')) ?></option>
+                <option value="firstname"><?= htmlspecialchars($t('marketing_sort_first_name')) ?></option>
+                <option value="lastname"><?= htmlspecialchars($t('marketing_sort_last_name')) ?></option>
+                <option value="email"><?= htmlspecialchars($t('marketing_sort_email')) ?></option>
+                <option value="signup_date"><?= htmlspecialchars($t('marketing_sort_signup_date')) ?></option>
+                <option value="country"><?= htmlspecialchars($t('marketing_sort_country')) ?></option>
+                <option value="status"><?= htmlspecialchars($t('marketing_sort_status')) ?></option>
+            </select>
+            <select id="lsMarketingSortDir" class="ls-mk-sort-select">
+                <option value="asc"><?= htmlspecialchars($t('marketing_sort_asc')) ?></option>
+                <option value="desc"><?= htmlspecialchars($t('marketing_sort_desc')) ?></option>
+            </select>
+        </div>
+
+        <div id="lsMarketingPreviewBody">
+            <div class="ls-empty-state" style="padding: 20px;">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                <p>Run preview to see matches.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Saved Segments Card -->
+    <div class="ls-card">
+        <div class="ls-card-header">
+            <h3>Saved Segments</h3>
+        </div>
+        
+        <?php if (empty($savedSegments)): ?>
+            <div class="ls-empty-state" style="padding: 20px;">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+                <p>No saved segments yet.</p>
+            </div>
+        <?php else: ?>
+            <div style="max-height: 400px; overflow-y: auto;">
+                <table class="ls-table-modern">
+                    <thead><tr><th>Segment Name</th><th style="text-align:right;">Actions</th></tr></thead>
+                    <tbody>
+                        <?php foreach($savedSegments as $seg): ?>
+                            <tr>
+                                <td><strong><?= htmlspecialchars($seg->name) ?></strong></td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ls-btn ls-btn-secondary" style="padding: 4px 10px; font-size: 0.8rem; margin-right: 8px;" onclick="lsLoadSegment(this)" data-payload="<?= htmlspecialchars($seg->filter_payload, ENT_QUOTES) ?>" data-id="<?= (int)$seg->id ?>" data-name="<?= htmlspecialchars($seg->name, ENT_QUOTES) ?>">Load</button>
+                                    <button type="button" class="ls-btn-del" title="Delete Segment" onclick="lsDeleteSegment(<?= (int)$seg->id ?>)">Del</button>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+
+
+    <?php if (!empty($recentJobs)): ?>
+    <?php
+        // Collect IDs of jobs that are still in-flight so JS knows whether to start polling.
+        $activeJobIds = array_values(array_map(
+            function ($j) { return (int) $j->id; },
+            array_filter($recentJobs, function ($j) {
+                return in_array($j->status, ['pending', 'running'], true);
+            })
+        ));
+        $statusUrl = $baseUrl . '&action=marketing-segments&do=job-status';
+    ?>
+    <!-- Recent Exports Card — auto-hidden when $recentJobs is empty -->
+    <div class="ls-card" id="ls-recent-exports" style="grid-column: 1 / -1;"
+         data-status-url="<?= htmlspecialchars($statusUrl) ?>"
+         data-active-ids="<?= htmlspecialchars(implode(',', $activeJobIds)) ?>">
+        <div class="ls-card-header">
+            <div>
+                <h3>Recent Exports</h3>
+                <p id="ls-exports-subtitle">
+                    <?php if (!empty($activeJobIds)): ?>
+                        Checking for updates automatically&hellip;
+                    <?php else: ?>
+                        All jobs complete. Download your files below.
+                    <?php endif; ?>
+                </p>
+            </div>
+            <button type="button" class="ls-btn ls-btn-secondary" style="font-size:0.8rem;" onclick="window.location.reload()">
+                <svg style="width:14px;height:14px;display:inline-block;vertical-align:text-bottom;margin-right:4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                Refresh
+            </button>
+        </div>
+
+        <div style="overflow-x:auto;">
+            <table class="ls-table-modern">
+                <thead>
+                    <tr>
+                        <th style="width:70px;">Job #</th>
+                        <th style="width:110px;">Status</th>
+                        <th>Queued</th>
+                        <th>Finished</th>
+                        <th style="width:100px;">Rows</th>
+                        <th style="width:160px; text-align:right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="ls-exports-tbody">
+                    <?php foreach ($recentJobs as $job): ?>
+                        <?php
+                            $statusClass = [
+                                'pending'  => 'ls-mk-status-pending',
+                                'running'  => 'ls-mk-status-running',
+                                'complete' => 'ls-mk-status-complete',
+                                'failed'   => 'ls-mk-status-failed',
+                            ][$job->status] ?? 'ls-mk-status-pending';
+                            $statusLabel = [
+                                'pending'  => 'Pending',
+                                'running'  => 'Processing…',
+                                'complete' => 'Ready',
+                                'failed'   => 'Failed',
+                            ][$job->status] ?? ucfirst($job->status);
+                            $downloadUrl = $baseUrl . '&action=marketing-segments&do=download&job_id=' . (int) $job->id;
+                        ?>
+                        <tr id="ls-job-row-<?= (int) $job->id ?>" data-job-id="<?= (int) $job->id ?>" data-job-status="<?= htmlspecialchars($job->status) ?>">
+                            <td><strong>#<?= (int) $job->id ?></strong></td>
+                            <td>
+                                <span id="ls-job-badge-<?= (int) $job->id ?>" class="ls-mk-status <?= $statusClass ?>">
+                                    <?= htmlspecialchars($statusLabel) ?>
+                                </span>
+                            </td>
+                            <td style="color:#64748b;font-size:0.85rem;"><?= htmlspecialchars($job->created_at ?? '—') ?></td>
+                            <td id="ls-job-finished-<?= (int) $job->id ?>" style="color:#64748b;font-size:0.85rem;"><?= htmlspecialchars($job->finished_at ?? '—') ?></td>
+                            <td id="ls-job-rows-<?= (int) $job->id ?>">
+                                <?= $job->status === 'complete' && $job->row_count !== null
+                                    ? number_format((int) $job->row_count)
+                                    : '—' ?>
+                            </td>
+                            <td id="ls-job-action-<?= (int) $job->id ?>" style="text-align:right;">
+                                <?php if ($job->status === 'complete'): ?>
+                                    <a href="<?= htmlspecialchars($downloadUrl) ?>"
+                                       class="ls-btn ls-btn-primary" style="padding:4px 14px;font-size:0.82rem;text-decoration:none;">
+                                        <svg style="width:13px;height:13px;display:inline-block;vertical-align:text-bottom;margin-right:4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                                        Download CSV
+                                    </a>
+                                <?php elseif ($job->status === 'failed'): ?>
+                                    <span title="<?= htmlspecialchars($job->error_message ?? '') ?>"
+                                          style="color:#dc2626;font-size:0.82rem;cursor:help;">
+                                        <?= htmlspecialchars(mb_strimwidth($job->error_message ?? 'Unknown error', 0, 40, '…')) ?>
+                                    </span>
+                                <?php elseif ($job->status === 'running'): ?>
+                                    <span style="color:#3b82f6;font-size:0.82rem;">Processing…</span>
+                                <?php else: ?>
+                                    <span style="color:#92400e;font-size:0.82rem;">Waiting for cron…</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        var card = document.getElementById('ls-recent-exports');
+        if (!card) return;
+
+        var activeIds = (card.dataset.activeIds || '').split(',').map(Number).filter(Boolean);
+        if (activeIds.length === 0) return; // all jobs already terminal — no polling needed
+
+        var statusUrl = card.dataset.statusUrl;
+        var POLL_MS   = 20000; // 20 s
+        var timer     = null;
+
+        var STATUS_LABELS = { pending: 'Pending', running: 'Processing…', complete: 'Ready', failed: 'Failed' };
+        var STATUS_CLASSES = {
+            pending:  'ls-mk-status-pending',
+            running:  'ls-mk-status-running',
+            complete: 'ls-mk-status-complete',
+            failed:   'ls-mk-status-failed'
+        };
+
+        function applyJob(job) {
+            var badge    = document.getElementById('ls-job-badge-'    + job.id);
+            var finished = document.getElementById('ls-job-finished-' + job.id);
+            var rows     = document.getElementById('ls-job-rows-'     + job.id);
+            var action   = document.getElementById('ls-job-action-'   + job.id);
+            var row      = document.getElementById('ls-job-row-'      + job.id);
+            if (!badge) return;
+
+            // Update badge class and label.
+            badge.className = 'ls-mk-status ' + (STATUS_CLASSES[job.status] || 'ls-mk-status-pending');
+            badge.textContent = STATUS_LABELS[job.status] || job.status;
+
+            if (row) row.dataset.jobStatus = job.status;
+
+            if (finished && job.finished_at) finished.textContent = job.finished_at;
+
+            if (rows && job.row_count !== null) {
+                rows.textContent = job.row_count.toLocaleString();
+            }
+
+            if (action) {
+                if (job.status === 'complete' && job.download_url) {
+                    action.innerHTML =
+                        '<a href="' + job.download_url + '" class="ls-btn ls-btn-primary" style="padding:4px 14px;font-size:0.82rem;text-decoration:none;">' +
+                        '<svg style="width:13px;height:13px;display:inline-block;vertical-align:text-bottom;margin-right:4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>' +
+                        'Download CSV</a>';
+                } else if (job.status === 'failed') {
+                    var msg = job.error_message || 'Export failed';
+                    action.innerHTML = '<span style="color:#dc2626;font-size:0.82rem;cursor:help;" title="' + msg + '">' +
+                        msg.substring(0, 40) + (msg.length > 40 ? '…' : '') + '</span>';
+                }
+            }
+        }
+
+        function poll() {
+            // Only poll IDs that are still in-flight according to the DOM.
+            var pending = activeIds.filter(function (id) {
+                var row = document.getElementById('ls-job-row-' + id);
+                return row && (row.dataset.jobStatus === 'pending' || row.dataset.jobStatus === 'running');
+            });
+
+            if (pending.length === 0) {
+                document.getElementById('ls-exports-subtitle').textContent = 'All jobs complete. Download your files below.';
+                return; // stop polling — nothing left to watch
+            }
+
+            fetch(statusUrl + '&job_ids=' + pending.join(','), { credentials: 'same-origin' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (data) {
+                    if (!data || !Array.isArray(data.jobs)) return;
+                    data.jobs.forEach(applyJob);
+                    timer = setTimeout(poll, POLL_MS);
+                })
+                .catch(function () {
+                    timer = setTimeout(poll, POLL_MS); // retry silently on network error
+                });
+        }
+
+        timer = setTimeout(poll, POLL_MS);
+    })();
+    </script>
+    <?php endif; ?>
+
+</div>
+
+<!-- SAVE SEGMENT MODAL -->
+<div id="lsMarketingSaveModal" class="modal fade" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content ls-modal-content">
+            <div class="ls-card-header" style="border:none; padding:0; margin-bottom:20px;">
+                <h3>Save Segment</h3>
+            </div>
+            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=marketing-segments&do=saveSegment') ?>">
+                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                <input type="hidden" name="segment_id" id="lsMarketingSaveId" value="0">
+                <input type="hidden" name="filter_spec" id="lsMarketingSaveSpec" value="">
+                
+                <div style="margin-bottom: 24px;">
+                    <label style="display:block; margin-bottom:8px; font-weight:600; color:#334155;">Segment Name</label>
+                    <input type="text" name="segment_name" id="lsMarketingSaveName" class="ls-mk-input" style="width:100%; padding:10px 14px; border-radius:8px; border:1px solid #cbd5e1;" required placeholder="e.g. Active VIPs">
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:12px; padding-top:20px; border-top:1px solid #e2e8f0;">
+                    <button type="button" class="ls-btn ls-btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="ls-btn ls-btn-primary">Save Segment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- HIDDEN DELETE FORM -->
+<form id="lsMarketingDeleteForm" method="post" action="<?= htmlspecialchars($baseUrl . '&action=marketing-segments&do=deleteSegment') ?>" style="display:none;">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+    <input type="hidden" name="segment_id" id="lsMarketingDeleteId" value="">
+</form>
+
+<script>
+
+// Global functions for inline actions
+function lsDeleteSegment(id) {
+    if (confirm("Delete this saved segment?")) {
+        document.getElementById('lsMarketingDeleteId').value = id;
+        document.getElementById('lsMarketingDeleteForm').submit();
+    }
+}
+
+// Global reference for JS scope to load payload
+var globalLoadSegment;
+
+(function () {
+    var OPTION_CATALOGS = <?= json_encode($optionCatalogs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    var BASE_URL = <?= json_encode($baseUrl, JSON_UNESCAPED_SLASHES) ?>;
+    var CSRF = <?= json_encode($csrfToken) ?>;
+
+    var activeFilters = [];
+    var loadedSegmentId = 0;
+    var loadedSegmentName = '';
+    var addBtn = document.getElementById('lsMarketingAddFilterBtn');
+    var picker = document.getElementById('lsMarketingFilterPicker');
+    var activeEl = document.getElementById('lsMarketingActiveFilters');
+    var specInput = document.getElementById('lsMarketingFilterSpec');
+    var previewBtn = document.getElementById('lsMarketingPreviewBtn');
+    // Phase 15 — the Export button is absent for admins without the
+    // EXPORT_MARKETING_DATA scope. Use a null-safe stub so the many
+    // `exportBtn.disabled = …` assignments below never throw on null.
+    var exportBtn = document.getElementById('lsMarketingExportBtn') || {};
+
+    var saveBtn = document.getElementById('lsMarketingSaveBtn');
+    var clearBtn = document.getElementById('lsMarketingClearBtn');
+    var saveModal = document.getElementById('lsMarketingSaveModal');
+    var saveSpecInput = document.getElementById('lsMarketingSaveSpec');
+    
+    var previewCount = document.getElementById('lsMarketingPreviewCount');
+    var previewBody = document.getElementById('lsMarketingPreviewBody');
+    var sortBy = document.getElementById('lsMarketingSortBy');
+    var sortDir = document.getElementById('lsMarketingSortDir');
+
+    addBtn.addEventListener('click', function () {
+        picker.style.display = picker.style.display === 'none' ? '' : 'none';
+        if (picker.style.display !== 'none') { picker.open = true; }
+    });
+
+    document.querySelectorAll('.ls-mk-filter-add').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            addActiveFilter({
+                key: btn.dataset.key,
+                input_type: btn.dataset.input,
+                options_key: btn.dataset.options,
+                label: btn.dataset.label,
+                help: btn.dataset.help,
+                cost: btn.dataset.cost,
+                value: defaultValueFor(btn.dataset.input),
+            });
+            picker.style.display = 'none';
+            picker.open = false;
+            renderActive();
+            updateSpec();
+        });
+    });
+
+    function defaultValueFor(inputType) {
+        switch (inputType) {
+            case 'enum_multi':    return [];
+            case 'text_contains':
+            case 'text_equals':   return '';
+            case 'number_range':  return { min: '', max: '' };
+            case 'date_range':    return { from: '', to: '' };
+            case 'days_since':    return 30;
+            case 'spend_window':  return { days: 180, min: '' };
+            case 'boolean':       return true;
+        }
+        return null;
+    }
+
+    function addActiveFilter(filter) {
+        activeFilters.push(filter);
+    }
+
+    function removeFilter(idx) {
+        activeFilters.splice(idx, 1);
+        renderActive();
+        updateSpec();
+    }
+
+    function renderActive() {
+        if (activeFilters.length === 0) {
+            activeEl.innerHTML = '<div class="ls-mk-active-empty"><?= htmlspecialchars($t('marketing_no_filters_yet'), ENT_QUOTES) ?></div>';
+            return;
+        }
+        activeEl.innerHTML = '';
+        activeFilters.forEach(function (f, idx) {
+            var row = document.createElement('div');
+            row.className = 'ls-mk-active-item';
+            var label = document.createElement('div');
+            label.className = 'ls-mk-active-item-label';
+            label.textContent = f.label;
+            var input = document.createElement('div');
+            input.className = 'ls-mk-active-item-input';
+            input.appendChild(renderInputFor(f, idx));
+            var rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'ls-mk-active-item-remove';
+            rm.innerHTML = '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>';
+            rm.title = 'Remove';
+            rm.addEventListener('click', function () { removeFilter(idx); });
+            row.appendChild(label);
+            row.appendChild(input);
+            row.appendChild(rm);
+            activeEl.appendChild(row);
+        });
+    }
+
+    function renderInputFor(filter, idx) {
+        var wrapper = document.createElement('div');
+        switch (filter.input_type) {
+            case 'enum_multi':
+                var sel = document.createElement('select');
+                sel.multiple = true;
+                sel.size = Math.min(6, (OPTION_CATALOGS[filter.options_key] || []).length + 1);
+                (OPTION_CATALOGS[filter.options_key] || []).forEach(function (opt) {
+                    var o = document.createElement('option');
+                    o.value = opt.value;
+                    o.textContent = opt.label;
+                    if (filter.value.indexOf(opt.value) !== -1) { o.selected = true; }
+                    sel.appendChild(o);
+                });
+                sel.addEventListener('change', function () {
+                    filter.value = Array.from(sel.selectedOptions).map(function (o) {
+                        return isNaN(o.value) ? o.value : (o.value.indexOf('.') === -1 ? parseInt(o.value, 10) : parseFloat(o.value));
+                    });
+                    updateSpec();
+                });
+                wrapper.appendChild(sel);
+                break;
+            case 'text_contains':
+            case 'text_equals':
+                var ti = document.createElement('input');
+                ti.type = 'text';
+                ti.value = filter.value;
+                ti.addEventListener('input', function () { filter.value = ti.value; updateSpec(); });
+                wrapper.appendChild(ti);
+                break;
+            case 'number_range':
+                var min = document.createElement('input');
+                var max = document.createElement('input');
+                min.type = max.type = 'number';
+                min.placeholder = 'min'; max.placeholder = 'max';
+                min.style.width = '48%'; max.style.width = '48%'; max.style.marginLeft = '4%';
+                min.value = filter.value.min; max.value = filter.value.max;
+                min.addEventListener('input', function () { filter.value.min = min.value; updateSpec(); });
+                max.addEventListener('input', function () { filter.value.max = max.value; updateSpec(); });
+                wrapper.appendChild(min); wrapper.appendChild(max);
+                break;
+            case 'date_range':
+                var df = document.createElement('input');
+                var dt = document.createElement('input');
+                df.type = dt.type = 'date';
+                df.style.width = '48%'; dt.style.width = '48%'; dt.style.marginLeft = '4%';
+                df.value = filter.value.from; dt.value = filter.value.to;
+                df.addEventListener('input', function () { filter.value.from = df.value; updateSpec(); });
+                dt.addEventListener('input', function () { filter.value.to = dt.value; updateSpec(); });
+                wrapper.appendChild(df); wrapper.appendChild(dt);
+                break;
+            case 'days_since':
+                var ds = document.createElement('input');
+                ds.type = 'number';
+                ds.min = '1';
+                ds.value = filter.value;
+                ds.addEventListener('input', function () { filter.value = parseInt(ds.value, 10) || 0; updateSpec(); });
+                wrapper.appendChild(ds);
+                break;
+            case 'spend_window':
+                if (typeof filter.value !== 'object' || filter.value === null) { filter.value = { days: 180, min: '' }; }
+                var swDays = document.createElement('input');
+                var swMin = document.createElement('input');
+                swDays.type = swMin.type = 'number';
+                swDays.min = '1'; swMin.min = '0';
+                swDays.placeholder = 'days'; swMin.placeholder = 'min spend';
+                swDays.style.width = '38%'; swMin.style.width = '58%'; swMin.style.marginLeft = '4%';
+                swDays.value = filter.value.days; swMin.value = filter.value.min;
+                swDays.addEventListener('input', function () { filter.value.days = parseInt(swDays.value, 10) || 0; updateSpec(); });
+                swMin.addEventListener('input', function () { filter.value.min = swMin.value; updateSpec(); });
+                wrapper.appendChild(swDays); wrapper.appendChild(swMin);
+                break;
+            case 'boolean':
+                var b = document.createElement('input');
+                b.type = 'checkbox';
+                b.checked = !!filter.value;
+                b.addEventListener('change', function () { filter.value = b.checked; updateSpec(); });
+                wrapper.appendChild(b);
+                break;
+        }
+        return wrapper;
+    }
+
+    function buildSpec() {
+        return {
+            and: activeFilters.map(function (f) { return { key: f.key, value: f.value }; }),
+        };
+    }
+    function updateSpec() {
+        specInput.value = JSON.stringify(buildSpec());
+        exportBtn.disabled = (activeFilters.length === 0);
+    }
+
+    // Load from inline table button
+    globalLoadSegment = function(btn) {
+        var payloadStr = btn.getAttribute('data-payload') || '{"and":[]}';
+        var payload = JSON.parse(payloadStr);
+        loadedSegmentId = parseInt(btn.getAttribute('data-id'), 10) || 0;
+        loadedSegmentName = btn.getAttribute('data-name') || '';
+        
+        activeFilters = [];
+        if (payload.and && Array.isArray(payload.and)) {
+            payload.and.forEach(function(item) {
+                var pickerBtn = document.querySelector('.ls-mk-filter-add[data-key="'+item.key+'"]');
+                if (pickerBtn) {
+                    activeFilters.push({
+                        key: item.key,
+                        label: pickerBtn.getAttribute('data-label'),
+                        input_type: pickerBtn.getAttribute('data-input'),
+                        options_key: pickerBtn.getAttribute('data-options'),
+                        value: item.value
+                    });
+                }
+            });
+        }
+        renderActive();
+        updateSpec();
+        // Scroll to builder
+        document.getElementById('lsMarketingForm').scrollIntoView({ behavior: 'smooth' });
+    };
+
+    saveBtn.addEventListener('click', function() {
+        if (loadedSegmentId > 0) {
+            if (!confirm("Are you sure you want to update the saved segment '" + loadedSegmentName + "'?")) {
+                return;
+            }
+            document.getElementById('lsMarketingSaveId').value = loadedSegmentId;
+            document.getElementById('lsMarketingSaveName').value = loadedSegmentName;
+        } else {
+            document.getElementById('lsMarketingSaveId').value = 0;
+            document.getElementById('lsMarketingSaveName').value = '';
+        }
+        saveSpecInput.value = JSON.stringify(buildSpec());
+        jQuery('#lsMarketingSaveModal').modal('show');
+    });
+
+    clearBtn.addEventListener('click', function() {
+        loadedSegmentId = 0;
+        loadedSegmentName = '';
+        activeFilters = [];
+        renderActive();
+        updateSpec();
+        previewCount.textContent = '—';
+        previewBody.innerHTML = '<div class="ls-empty-state"><p>Run preview to see matches.</p></div>';
+        exportBtn.disabled = true;
+    });
+
+    function runPreview() {
+        var spec = buildSpec();
+        previewCount.textContent = '...';
+        previewBody.innerHTML = '<div class="ls-empty-state"><p>Loading…</p></div>';
+
+        var fd = new FormData();
+        fd.append('token', CSRF);
+        fd.append('filter_spec', JSON.stringify(spec));
+        fd.append('sort_by', sortBy.value);
+        fd.append('sort_dir', sortDir.value);
+
+        fetch(BASE_URL + '&action=marketing-segments&do=preview', {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            // Debug panel has been removed per Phase 19 requirements to hide raw queries
+            
+            if (data.error) {
+                previewCount.textContent = 'Error';
+                previewBody.innerHTML = '<div class="ls-empty-state" style="color:#ef4444;"><p>' + escapeHtml(data.error) + '</p></div>';
+                exportBtn.disabled = true;
+                return;
+            }
+            if (data.silent_drop) {
+                previewBody.innerHTML = '<div style="background:#fef3c7;color:#92400e;border-radius:8px;padding:12px;margin-bottom:16px;">'
+                    + '<strong>Warning:</strong> Your filters were submitted but none compiled into SQL.</div>';
+            }
+            previewCount.textContent = (data.total || 0).toLocaleString() + ' match' + ((data.total || 0) === 1 ? '' : 'es');
+            if (!data.rows || data.rows.length === 0) {
+                if (!data.silent_drop) {
+                    previewBody.innerHTML = '<div class="ls-empty-state"><p>No customers match these filters.</p></div>';
+                }
+                exportBtn.disabled = true;
+                return;
+            }
+            var html = '<div style="overflow-x:auto;"><table class="ls-table-modern"><thead><tr>'
+                + '<th>ID</th><th>Name</th><th>Email</th><th>Country</th><th>Tier</th><th>Points</th>'
+                + '</tr></thead><tbody>';
+            data.rows.forEach(function (r) {
+                var clientUrl = 'clientssummary.php?userid=' + encodeURIComponent(r.client_id);
+                var clientLink = '<a href="' + clientUrl + '" target="_blank" title="Open Client Summary in WHMCS">';
+                html += '<tr>'
+                    + '<td>' + clientLink + '<strong>' + escapeHtml(String(r.client_id)) + '</strong></a></td>'
+                    + '<td>' + clientLink + escapeHtml(r.firstname + ' ' + r.lastname) + '</a></td>'
+                    + '<td><span style="color:#64748b;">' + escapeHtml(r.email) + '</span></td>'
+                    + '<td>' + escapeHtml(r.country) + '</td>'
+                    + '<td><span class="ls-pill ls-pill-info">' + escapeHtml(r.current_tier) + '</span></td>'
+                    + '<td><strong>' + Number(r.points_balance).toFixed(2) + '</strong></td>'
+                    + '</tr>';
+            });
+            html += '</tbody></table></div>';
+            if (data.rows.length < data.total) {
+                html += '<p style="margin-top:12px;color:#64748b;font-size:13px;text-align:center;">Showing first ' + data.rows.length + ' of ' + data.total.toLocaleString() + '. Export to get all rows.</p>';
+            }
+            previewBody.innerHTML = html;
+            exportBtn.disabled = false;
+        }).catch(function (e) {
+            previewCount.textContent = 'Error';
+            previewBody.innerHTML = '<div class="ls-empty-state" style="color:#ef4444;"><p>Preview failed: ' + escapeHtml(e.message) + '</p></div>';
+            exportBtn.disabled = true;
+        });
+    }
+
+    previewBtn.addEventListener('click', runPreview);
+
+    function maybeRerunOnSortChange() {
+        if (previewCount.textContent && previewCount.textContent !== '—' && previewCount.textContent !== 'Error' && previewCount.textContent !== '...') {
+            runPreview();
+        }
+    }
+    sortBy.addEventListener('change', maybeRerunOnSortChange);
+    sortDir.addEventListener('change', maybeRerunOnSortChange);
+
+    function escapeHtml(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    renderActive();
+    updateSpec();
+    
+    // Assign globalLoadSegment locally if needed
+    window.lsLoadSegment = globalLoadSegment;
+
+})();
+</script>

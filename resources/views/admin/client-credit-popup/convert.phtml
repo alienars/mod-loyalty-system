@@ -1,0 +1,134 @@
+<?php
+/**
+ * Client Credit Popup — Convert WHMCS Wallet to Loyalty Credit form.
+ * Variables: $client, $clientId, $nativeBalance, $baseSymbol, $popupBase, $csrfToken
+ */
+$clientName = htmlspecialchars(
+    (isset($client->firstname) ? trim($client->firstname . ' ' . $client->lastname) : (string) $clientId),
+    ENT_QUOTES, 'UTF-8'
+);
+$postUrl    = 'addonmodules.php?module=loyaltySystem&action=client-credit-popup&id=' . (int) $clientId . '&do=convert-native';
+$nativeFmt  = number_format((float) $nativeBalance, 2);
+$sym        = htmlspecialchars($baseSymbol, ENT_QUOTES, 'UTF-8');
+?>
+<style>
+.lspopup-form-header {
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #e2e8f0;
+}
+.lspopup-form-header h2 { font-size:1.05rem; font-weight:700; color:#1e293b; margin:0 0 3px; }
+.lspopup-form-header p  { font-size:0.8rem; color:#64748b; margin:0; }
+.lspopup-convert-balances {
+    display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; align-items:center;
+}
+.lspopup-convert-box {
+    flex:1; min-width:120px;
+    background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;
+    padding:12px 14px; text-align:center;
+}
+.lspopup-convert-box .cb-label  { font-size:0.7rem; color:#64748b; text-transform:uppercase; letter-spacing:.05em; }
+.lspopup-convert-box .cb-amount { font-size:1.1rem; font-weight:700; color:#1e293b; margin-top:2px; }
+.lspopup-convert-arrow          { color:#94a3b8; font-size:1.2rem; flex-shrink:0; }
+.lspopup-info-box {
+    background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px;
+    padding:10px 14px; font-size:0.8rem; color:#1e40af;
+    margin-bottom:16px; line-height:1.5;
+}
+.lspopup-form-group  { margin-bottom:16px; }
+.lspopup-label       { display:block; font-size:0.8rem; font-weight:600; color:#374151; margin-bottom:5px; }
+.lspopup-label .req  { color:#dc2626; margin-left:2px; }
+.lspopup-input {
+    display:block; width:100%; padding:8px 12px;
+    border:1px solid #d1d5db; border-radius:6px;
+    font-size:0.875rem; color:#1e293b; background:#fff;
+    transition:border-color .15s; box-sizing:border-box;
+}
+.lspopup-input:focus { outline:none; border-color:#3b82f6; box-shadow:0 0 0 3px rgba(59,130,246,.12); }
+.lspopup-help        { font-size:0.72rem; color:#64748b; margin-top:4px; }
+.lspopup-confirm-box {
+    background:#fffbeb; border:1px solid #fcd34d; border-radius:6px;
+    padding:12px 14px;
+    display:flex; align-items:flex-start; gap:10px;
+    margin-bottom:18px;
+    cursor:pointer;
+    user-select:none;
+}
+.lspopup-confirm-box input[type=checkbox] { flex-shrink:0; margin-top:2px; cursor:pointer; }
+.lspopup-confirm-box span { font-size:0.8rem; color:#78350f; line-height:1.4; }
+.lspopup-form-footer { display:flex; align-items:center; gap:10px; padding-top:6px; }
+</style>
+
+<div class="lspopup-form-header">
+    <h2>Convert WHMCS Wallet to Loyalty Credit</h2>
+    <p>Transfer funds from <?= $clientName ?>'s WHMCS wallet into loyalty credit</p>
+</div>
+
+<div class="lspopup-convert-balances">
+    <div class="lspopup-convert-box">
+        <div class="cb-label">WHMCS Wallet</div>
+        <div class="cb-amount"><?= $nativeFmt ?></div>
+    </div>
+    <div class="lspopup-convert-arrow">&#8594;</div>
+    <div class="lspopup-convert-box">
+        <div class="cb-label">Loyalty Credit</div>
+        <div class="cb-amount" id="lsp-preview-amount">&mdash;</div>
+    </div>
+</div>
+
+<?php if ((float) $nativeBalance <= 0): ?>
+<div class="alert alert-warning">
+    This client has no WHMCS wallet balance to convert.
+</div>
+<?php else: ?>
+
+<div class="lspopup-info-box">
+    The selected amount will be <strong>deducted from the WHMCS wallet</strong> and
+    <strong>added as loyalty credit</strong> at a 1:1 rate.
+    This operation is logged and cannot be automatically reversed.
+</div>
+
+<form method="post" action="<?= htmlspecialchars($postUrl, ENT_QUOTES, 'UTF-8') ?>">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+    <input type="hidden" name="id"    value="<?= (int) $clientId ?>">
+
+    <div class="lspopup-form-group">
+        <label class="lspopup-label" for="lsp-amount">
+            Amount to convert <span class="req">*</span>
+        </label>
+        <div style="position:relative;">
+            <input type="number" id="lsp-amount" name="amount"
+                   class="lspopup-input" step="0.01" min="0.01"
+                   max="<?= htmlspecialchars((string) $nativeBalance, ENT_QUOTES, 'UTF-8') ?>"
+                   placeholder="0.00" required style="padding-right:48px;"
+                   oninput="var v=parseFloat(this.value)||0;
+                            document.getElementById('lsp-preview-amount').textContent=v>0?v.toFixed(2)+' <?= addslashes($sym) ?>':'—';">
+            <span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);
+                         font-size:0.78rem;color:#64748b;pointer-events:none;">
+                <?= $sym ?>
+            </span>
+        </div>
+        <div class="lspopup-help">Maximum: <?= $nativeFmt ?> (full wallet balance)</div>
+    </div>
+
+    <!-- Single <label> as the clickable confirm box — no double-toggle issue -->
+    <label class="lspopup-confirm-box" for="lsp-confirm">
+        <input type="checkbox" id="lsp-confirm"
+               onchange="document.getElementById('lsp-submit').disabled=!this.checked;">
+        <span>
+            I confirm I want to <strong>convert</strong> funds from the WHMCS wallet into loyalty credit.
+            The WHMCS wallet will be reduced and the loyalty balance will increase by the same amount.
+        </span>
+    </label>
+
+    <div class="lspopup-form-footer">
+        <button type="submit" id="lsp-submit" class="btn btn-warning" disabled>
+            Convert to Loyalty Credit
+        </button>
+        <a href="<?= htmlspecialchars($popupBase, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-default">
+            &larr; Back
+        </a>
+    </div>
+</form>
+
+<?php endif; ?>

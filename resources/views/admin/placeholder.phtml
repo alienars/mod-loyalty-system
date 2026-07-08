@@ -1,0 +1,24 @@
+<?php
+/**
+ * @var string $title
+ * @var string $description
+ * @var string $phase
+ * @var callable $t
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($title) ?></h1>
+    </div>
+</div>
+
+<div class="ls-panel">
+    <div class="ls-panel-body">
+        <div class="ls-placeholder">
+            <div class="ls-placeholder-icon">◫</div>
+            <h2 class="ls-placeholder-title"><?= htmlspecialchars($t('ph_arrives_in', ['title' => $title, 'phase' => $phase])) ?></h2>
+            <p class="ls-placeholder-desc"><?= htmlspecialchars($description) ?></p>
+            <span class="ls-placeholder-phase"><?= htmlspecialchars($phase) ?></span>
+        </div>
+    </div>
+</div>

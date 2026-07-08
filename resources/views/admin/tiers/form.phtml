@@ -1,0 +1,534 @@
+<?php
+/**
+ * @var object|null $tier
+ * @var array       $values
+ * @var array       $errors
+ * @var bool        $isEdit
+ * @var bool        $hasUsd
+ * @var float|null  $usdRate
+ * @var string      $baseSymbol
+ * @var array       $preview      { min_raw, min_rounded, max_raw, max_rounded }
+ * @var array|null  $hysteresis   { margin_pct, anchor, rate_current, rate_up, rate_down,
+ *                                  rate_up_pct, rate_down_pct, up_threshold, down_threshold,
+ *                                  effective, is_holding }
+ * @var float       $marginPct
+ */
+$err = function ($field) use ($errors) {
+    return isset($errors[$field]) ? '<div class="ls-field-error">' . htmlspecialchars($errors[$field]) . '</div>' : '';
+};
+$id = $isEdit ? (int) $tier->id : 0;
+$formAction = $baseUrl . '&action=tiers&do=' . ($isEdit ? 'update&id=' . $id : 'store');
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= $isEdit ? 'Edit Tier' : 'New Tier' ?></h1>
+        <p class="ls-page-subtitle">Configure qualification thresholds and per-tier overrides.</p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=tiers') ?>" class="ls-btn ls-btn-secondary">← Back to tiers</a>
+</div>
+
+<form method="post" action="<?= htmlspecialchars($formAction) ?>" class="ls-form" enctype="multipart/form-data">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+
+    <div class="ls-grid ls-grid-2">
+        <div class="ls-panel">
+            <div class="ls-panel-header"><h2 class="ls-panel-title">Identity</h2></div>
+            <div class="ls-panel-body">
+                <div class="ls-field">
+                    <label class="ls-field-label">Name</label>
+                    <input type="text" name="name" value="<?= htmlspecialchars($values['name']) ?>" class="ls-input" required maxlength="80">
+                    <div class="ls-field-help">Display name. e.g. <code>Gold</code>, <code>Diamond</code>.</div>
+                    <?= $err('name') ?>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Slug</label>
+                    <input type="text" name="slug" value="<?= htmlspecialchars($values['slug']) ?>" class="ls-input ls-mono" maxlength="80" placeholder="auto-generated from name">
+                    <div class="ls-field-help">URL-safe identifier. Leave blank to auto-generate.</div>
+                    <?= $err('slug') ?>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Color</label>
+                    <input type="text" name="color" value="<?= htmlspecialchars($values['color']) ?>" class="ls-input" placeholder="#f59e0b">
+                    <div class="ls-field-help">Hex color used in tier badges across the UI.</div>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Sort order</label>
+                    <input type="number" name="sort_order" value="<?= htmlspecialchars((string) $values['sort_order']) ?>" class="ls-input" placeholder="auto" style="max-width:200px;">
+                    <div class="ls-field-help">Lower = lower tier. Leave blank to append.</div>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-switch-row">
+                        <span class="ls-switch">
+                            <input type="checkbox" name="is_active" value="1" <?= !empty($values['is_active']) ? 'checked' : '' ?>>
+                            <span class="ls-switch-slider"></span>
+                        </span>
+                        <span>Active</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="ls-panel">
+            <div class="ls-panel-header"><h2 class="ls-panel-title">Qualification Threshold</h2></div>
+            <div class="ls-panel-body">
+                <div class="ls-field">
+                    <label class="ls-field-label">Minimum purchase (USD)</label>
+                    <input type="number" name="min_purchase_usd" value="<?= htmlspecialchars((string) $values['min_purchase_usd']) ?>" class="ls-input" step="0.01" min="0" style="max-width:200px;">
+                    <?= $err('min_purchase_usd') ?>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Maximum purchase (USD)</label>
+                    <input type="number" name="max_purchase_usd" value="<?= htmlspecialchars((string) $values['max_purchase_usd']) ?>" class="ls-input" step="0.01" min="0" placeholder="open-ended" style="max-width:200px;">
+                    <div class="ls-field-help">Leave blank for the highest tier.</div>
+                    <?= $err('max_purchase_usd') ?>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-switch-row">
+                        <span class="ls-switch">
+                            <input type="checkbox" name="allow_wallet_shortcut" value="1" <?= !empty($values['allow_wallet_shortcut']) ? 'checked' : '' ?>>
+                            <span class="ls-switch-slider"></span>
+                        </span>
+                        <span>Allow wallet shortcut</span>
+                    </label>
+                    <div class="ls-field-help">If on, a client with wallet credit ≥ the threshold qualifies without meeting the purchase amount.</div>
+                </div>
+
+                <?php /* Phase 9.12 — Live preview. The PHP-rendered values
+                   are the initial paint; once the page loads, the JS at
+                   the bottom of this file recomputes them on every input
+                   event without a round-trip. We expose `data-usd-rate`
+                   on the box so the JS knows the live USD → base rate. */ ?>
+                <?php if ($hasUsd): ?>
+                    <div class="ls-preview-box"
+                         id="ls-threshold-preview"
+                         data-usd-rate="<?= htmlspecialchars((string) ($usdRate ?: 0)) ?>"
+                         data-base-symbol="<?= htmlspecialchars($baseSymbol) ?>">
+                        <div class="ls-preview-title">Threshold preview (smart-rounded)</div>
+                        <div class="ls-kv">
+                            <div class="ls-kv-key">Min ($<span data-preview="min-usd"><?= htmlspecialchars((string) $values['min_purchase_usd']) ?></span>) × rate</div>
+                            <div class="ls-kv-val ls-mono"><span data-preview="min-raw"><?= $preview['min_raw'] !== null ? number_format($preview['min_raw'], 0) : '0' ?></span> <span data-preview="symbol"><?= htmlspecialchars($baseSymbol) ?></span></div>
+                        </div>
+                        <div class="ls-kv">
+                            <div class="ls-kv-key">→ rounded</div>
+                            <div class="ls-kv-val"><strong><span data-preview="min-rounded"><?= $preview['min_rounded'] !== null ? number_format($preview['min_rounded'], 0) : '0' ?></span></strong> <span data-preview="symbol"><?= htmlspecialchars($baseSymbol) ?></span></div>
+                        </div>
+                        <div class="ls-kv" data-preview-row="max" style="<?= ($preview['max_raw'] === null && empty($values['max_purchase_usd'])) ? 'display:none;' : '' ?>">
+                            <div class="ls-kv-key">Max ($<span data-preview="max-usd"><?= htmlspecialchars((string) $values['max_purchase_usd']) ?></span>) × rate</div>
+                            <div class="ls-kv-val ls-mono"><span data-preview="max-raw"><?= $preview['max_raw'] !== null ? number_format($preview['max_raw'], 0) : '0' ?></span> <span data-preview="symbol"><?= htmlspecialchars($baseSymbol) ?></span></div>
+                        </div>
+                        <div class="ls-kv" data-preview-row="max-rounded" style="<?= ($preview['max_rounded'] === null && empty($values['max_purchase_usd'])) ? 'display:none;' : '' ?>">
+                            <div class="ls-kv-key">→ rounded</div>
+                            <div class="ls-kv-val"><strong><span data-preview="max-rounded"><?= $preview['max_rounded'] !== null ? number_format($preview['max_rounded'], 0) : '0' ?></span></strong> <span data-preview="symbol"><?= htmlspecialchars($baseSymbol) ?></span></div>
+                        </div>
+                        <p class="ls-field-help" style="margin-top:8px;">Updates live as you type — saved value is what counts.</p>
+                    </div>
+
+                    <?php /* Threshold hysteresis (Schmitt trigger) — shows the
+                       dead-band: how far the USD rate must move before the
+                       rounded threshold jumps a level. Prevents a rate that
+                       hovers on a snap boundary from flip-flopping the tier
+                       threshold day after day. Server-rendered, then kept in
+                       sync by the JS at the bottom of this file. */ ?>
+                    <?php
+                        // Server-side initial paint of every "anatomy" layer.
+                        // Mirrored live in JS at the foot of this file.
+                        $H = function ($k, $dp = 0) use ($hysteresis) {
+                            return $hysteresis ? number_format((float) $hysteresis[$k], $dp) : '0';
+                        };
+                        $marginLabel = htmlspecialchars(rtrim(rtrim(number_format((float) ($marginPct ?? 2), 2), '0'), '.'));
+                    ?>
+                    <div class="ls-hyst"
+                         id="ls-hyst-box"
+                         data-usd-rate="<?= htmlspecialchars((string) ($usdRate ?: 0)) ?>"
+                         data-margin="<?= htmlspecialchars((string) ($marginPct ?? 2)) ?>"
+                         data-base-symbol="<?= htmlspecialchars($baseSymbol) ?>"
+                         data-allow-initial="<?= ($hysteresis && !empty($hysteresis['is_holding'])) ? '0' : '1' ?>"
+                         style="<?= $hysteresis ? '' : 'display:none;' ?>">
+                        <div class="ls-hyst-head">
+                            <span class="ls-hyst-title">Hysteresis stability loop</span>
+                            <span class="ls-hyst-badge">±<span data-hyst="margin"><?= $marginLabel ?></span>% margin</span>
+                        </div>
+                        <p class="ls-hyst-sub">Each boundary is a two-way loop: the threshold <strong>leaves</strong> a state at one trigger and only <strong>returns</strong> at a different one. Between the two it is locked — that gap is the stability zone that stops flapping.</p>
+
+                        <!-- "You are here" — current converted value + state -->
+                        <div class="ls-hyst-here">
+                            <span class="ls-hyst-here-tag">You are here</span>
+                            <span class="ls-hyst-here-val"><strong data-hyst="current-base"><?= $H('current_base') ?></strong> <span data-hyst="symbol"><?= htmlspecialchars($baseSymbol) ?></span></span>
+                            <span class="ls-hyst-here-meta">Min&nbsp;×&nbsp;rate&nbsp;(<span class="ls-mono" data-hyst="rate-current"><?= $usdRate ? number_format($usdRate, 0) : '0' ?></span>) &nbsp;·&nbsp; current state <strong data-hyst="anchor"><?= $H('anchor') ?></strong> <span data-hyst="symbol"><?= htmlspecialchars($baseSymbol) ?></span></span>
+                        </div>
+
+                        <?php /* Lag indicator: persisted effective value differs from the live snap → band is holding. */ ?>
+                        <div class="ls-hyst-holding" data-hyst="holding-row" style="<?= ($hysteresis && !empty($hysteresis['is_holding'])) ? '' : 'display:none;' ?>">
+                            ⏸ Currently holding at <strong data-hyst="effective"><?= ($hysteresis && $hysteresis['effective'] !== null) ? number_format($hysteresis['effective'], 0) : '0' ?></strong> <span data-hyst="symbol"><?= htmlspecialchars($baseSymbol) ?></span> — the live rate would otherwise round to <span data-hyst="anchor-inline"><?= $H('anchor') ?></span>.
+                        </div>
+
+                        <?php
+                            // One reusable loop renderer. $dir: 'up' | 'down'.
+                            // Each loop shows current-state ⇄ neighbour-state with the
+                            // two gateways and the locked stability zone between them.
+                            $loop = function ($title, $cls, $neighbourTag, $neighbourKey,
+                                              $goVerb, $goKey, $goRateKey,
+                                              $backVerb, $backKey, $backRateKey,
+                                              $zoneLoKey, $zoneHiKey) use ($H, $baseSymbol) {
+                                $sym = htmlspecialchars($baseSymbol);
+                                ?>
+                                <div class="ls-hyst-loop <?= $cls ?>">
+                                    <div class="ls-hyst-loop-title"><?= $title ?></div>
+                                    <div class="ls-hyst-loop-body">
+                                        <div class="ls-hyst-state ls-hyst-state-cur">
+                                            <span class="ls-hyst-state-tag">current</span>
+                                            <span class="ls-hyst-state-val" data-hyst="anchor"><?= $H('anchor') ?></span>
+                                            <span class="ls-hyst-state-sym"><?= $sym ?></span>
+                                        </div>
+                                        <div class="ls-hyst-gates">
+                                            <div class="ls-hyst-gate ls-hyst-gate-go">
+                                                <span class="ls-hyst-gate-arrow">→</span>
+                                                <span class="ls-hyst-gate-text"><?= $goVerb ?> <strong class="ls-mono" data-hyst="<?= $goKey ?>"><?= $H(str_replace('-', '_', $goKey)) ?></strong>
+                                                    <span class="ls-hyst-gate-rate">USD rate <span class="ls-mono" data-hyst="<?= $goRateKey ?>"><?= $H(str_replace('-', '_', $goRateKey)) ?></span></span></span>
+                                            </div>
+                                            <div class="ls-hyst-zone">
+                                                <span class="ls-hyst-zone-tag">⊘ Stability Zone — no changes here</span>
+                                                <span class="ls-hyst-zone-range"><span class="ls-mono" data-hyst="<?= $zoneLoKey ?>"><?= $H(str_replace('-', '_', $zoneLoKey)) ?></span> <span class="ls-hyst-zone-dash">–</span> <span class="ls-mono" data-hyst="<?= $zoneHiKey ?>"><?= $H(str_replace('-', '_', $zoneHiKey)) ?></span></span>
+                                            </div>
+                                            <div class="ls-hyst-gate ls-hyst-gate-back">
+                                                <span class="ls-hyst-gate-arrow">←</span>
+                                                <span class="ls-hyst-gate-text"><?= $backVerb ?> <strong class="ls-mono" data-hyst="<?= $backKey ?>"><?= $H(str_replace('-', '_', $backKey)) ?></strong>
+                                                    <span class="ls-hyst-gate-rate">USD rate <span class="ls-mono" data-hyst="<?= $backRateKey ?>"><?= $H(str_replace('-', '_', $backRateKey)) ?></span></span></span>
+                                            </div>
+                                        </div>
+                                        <div class="ls-hyst-state ls-hyst-state-nb">
+                                            <span class="ls-hyst-state-tag"><?= $neighbourTag ?></span>
+                                            <span class="ls-hyst-state-val" data-hyst="<?= $neighbourKey ?>"><?= $H(str_replace('-', '_', $neighbourKey)) ?></span>
+                                            <span class="ls-hyst-state-sym"><?= $sym ?></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <?php
+                            };
+
+                            // NEXT-LEVEL loop: current ⇄ tier above.
+                            //   go   = leave UP   (rise above up_leave)      → up_threshold
+                            //   back = return     (drop below up_return)     → current
+                            //   zone = [up_return, up_leave]
+                            $loop('Next-level transition', 'ls-hyst-loop-up', 'next tier', 'up-threshold',
+                                  'rise above', 'up-leave', 'up-leave-rate',
+                                  'drop below', 'up-return', 'up-return-rate',
+                                  'up-return', 'up-leave');
+
+                            // PREVIOUS-LEVEL loop: current ⇄ tier below.
+                            //   go   = leave DOWN (drop below down_leave)    → down_threshold
+                            //   back = return     (rise above down_return)   → current
+                            //   zone = [down_leave, down_return]
+                            $loop('Previous-level transition', 'ls-hyst-loop-down', 'previous tier', 'down-threshold',
+                                  'drop below', 'down-leave', 'down-leave-rate',
+                                  'rise above', 'down-return', 'down-return-rate',
+                                  'down-leave', 'down-return');
+                        ?>
+
+                        <p class="ls-field-help" style="margin-top:12px;">All values in <?= htmlspecialchars($baseSymbol) ?>; USD rate is <?= htmlspecialchars($baseSymbol) ?> per $1. The threshold is trapped in each stability zone until the value crosses the far trigger — leaving and returning at different points is exactly what prevents flapping. Editing the USD amount above re-anchors this on save.</p>
+                    </div>
+                <?php else: ?>
+                    <div class="ls-flash ls-flash-warning">USD currency missing — preview unavailable. Configure USD in WHMCS first.</div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+
+
+    <div class="ls-panel" style="margin-top:0;">
+        <div class="ls-panel-header"><h2 class="ls-panel-title">Tier Icon</h2></div>
+        <div class="ls-panel-body" style="display:flex;align-items:flex-start;gap:2rem;flex-wrap:wrap;">
+            <?php if ($isEdit && !empty($tier->icon_path)): ?>
+                <div style="flex-shrink:0;">
+                    <div class="ls-field-label" style="margin-bottom:8px;">Current icon</div>
+                    <img src="<?= htmlspecialchars($iconUrl) ?>"
+                         alt="Current tier icon"
+                         style="width:100px;height:auto;display:block;border:1px solid #e2e8f0;border-radius:8px;padding:6px;background:#fafbfc;">
+                </div>
+            <?php endif; ?>
+            <div class="ls-field" style="flex:1;min-width:240px;">
+                <label class="ls-field-label"><?= $isEdit ? 'Replace icon' : 'Upload icon' ?></label>
+                <input type="file" name="tier_icon" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml" class="ls-input" style="padding:6px;">
+                <div class="ls-field-help">JPEG, PNG, GIF, WebP, or SVG. Max 2 MB. Displayed at 120 px on the dashboard and 65 px in the homepage widget.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="ls-form-actions">
+        <a href="<?= htmlspecialchars($baseUrl . '&action=tiers') ?>" class="ls-btn ls-btn-secondary">Cancel</a>
+        <button type="submit" class="ls-btn ls-btn-primary"><?= $isEdit ? 'Save Changes' : 'Create Tier' ?></button>
+    </div>
+</form>
+
+<script>
+/* Phase 9.12 — Live threshold preview.
+ *
+ * Mirrors RoundingService::smartRound() in JS so the preview box
+ * updates on every keystroke without a server round-trip.
+ *
+ * Algorithm: normalise the value so the leading digits sit in [5, 50),
+ * snap to the nearest multiple of 5, then re-scale.
+ */
+(function () {
+    var box = document.getElementById('ls-threshold-preview');
+    if (!box) { return; }
+    var rate = parseFloat(box.getAttribute('data-usd-rate')) || 0;
+    if (rate <= 0) { return; }
+
+    var minInput = document.querySelector('input[name="min_purchase_usd"]');
+    var maxInput = document.querySelector('input[name="max_purchase_usd"]');
+    if (!minInput) { return; }
+
+    function smartRound(value) {
+        value = parseFloat(value) || 0;
+        if (value <= 0) { return 0; }
+        var reduced = value, exponent = 0;
+        while (reduced >= 50) { reduced /= 10; exponent++; }
+        while (reduced < 5)  { reduced *= 10; exponent--; }
+        var snapped = Math.round(reduced / 5) * 5;
+        return snapped * Math.pow(10, exponent);
+    }
+
+    function fmtInt(n) {
+        n = Math.round(parseFloat(n) || 0);
+        return n.toLocaleString('en-US');
+    }
+
+    function setText(selector, text) {
+        var nodes = box.querySelectorAll(selector);
+        for (var i = 0; i < nodes.length; i++) {
+            nodes[i].textContent = text;
+        }
+    }
+
+    function recompute() {
+        var minUsd = parseFloat(minInput.value) || 0;
+        var maxUsd = maxInput ? parseFloat(maxInput.value) : NaN;
+
+        var minRaw = minUsd * rate;
+        var minRounded = smartRound(minRaw);
+
+        setText('[data-preview="min-usd"]', minInput.value || '0');
+        setText('[data-preview="min-raw"]', fmtInt(minRaw));
+        setText('[data-preview="min-rounded"]', fmtInt(minRounded));
+
+        var maxRow = box.querySelector('[data-preview-row="max"]');
+        var maxRoundedRow = box.querySelector('[data-preview-row="max-rounded"]');
+        if (maxInput && !isNaN(maxUsd) && maxInput.value !== '' && maxUsd > 0) {
+            var maxRaw = maxUsd * rate;
+            var maxRounded = smartRound(maxRaw);
+            setText('[data-preview="max-usd"]', maxInput.value);
+            setText('[data-preview="max-raw"]', fmtInt(maxRaw));
+            setText('[data-preview="max-rounded"]', fmtInt(maxRounded));
+            if (maxRow)        { maxRow.style.display = ''; }
+            if (maxRoundedRow) { maxRoundedRow.style.display = ''; }
+        } else {
+            if (maxRow)        { maxRow.style.display = 'none'; }
+            if (maxRoundedRow) { maxRoundedRow.style.display = 'none'; }
+        }
+    }
+
+    ['input', 'change', 'keyup'].forEach(function (evt) {
+        minInput.addEventListener(evt, recompute);
+        if (maxInput) { maxInput.addEventListener(evt, recompute); }
+    });
+
+    recompute(); /* initial paint sync */
+})();
+
+/* Threshold hysteresis (Schmitt trigger) — live dead-band preview.
+ *
+ * Mirrors RoundingService::snapBounds() + stabilize() trigger math so the
+ * admin sees exactly how far the USD rate must move (up or down) before the
+ * rounded threshold jumps a level. Recomputes ONLY on user edits: on initial
+ * load we trust the server render, which honestly reflects any current lag
+ * ("band is holding"). Once the admin edits the amount the band re-anchors,
+ * matching the server's re-anchor-on-save behaviour.
+ */
+(function () {
+    var box = document.getElementById('ls-hyst-box');
+    if (!box) { return; }
+    var rate = parseFloat(box.getAttribute('data-usd-rate')) || 0;
+    var margin = (parseFloat(box.getAttribute('data-margin')) || 0) / 100;
+    var minInput = document.querySelector('input[name="min_purchase_usd"]');
+    if (!minInput || rate <= 0) { return; }
+
+    function smartRound(value) {
+        value = parseFloat(value) || 0;
+        if (value <= 0) { return 0; }
+        var reduced = value, exp = 0;
+        while (reduced >= 50) { reduced /= 10; exp++; }
+        while (reduced < 5)  { reduced *= 10; exp--; }
+        return (Math.round(reduced / 5) * 5) * Math.pow(10, exp);
+    }
+    function snapBounds(value) {
+        value = parseFloat(value) || 0;
+        if (value <= 0) { return [0, 0, 0]; }
+        var reduced = value, exp = 0;
+        while (reduced >= 50) { reduced /= 10; exp++; }
+        while (reduced < 5)  { reduced *= 10; exp--; }
+        var sr = Math.round(reduced / 5) * 5, scale = Math.pow(10, exp);
+        return [sr * scale, (sr - 2.5) * scale, (sr + 2.5) * scale];
+    }
+    function fmt(n, dp) {
+        return (parseFloat(n) || 0).toLocaleString('en-US', {
+            minimumFractionDigits: dp || 0, maximumFractionDigits: dp || 0
+        });
+    }
+    function set(key, text) {
+        var nodes = box.querySelectorAll('[data-hyst="' + key + '"]');
+        for (var i = 0; i < nodes.length; i++) { nodes[i].textContent = text; }
+    }
+
+    function recompute() {
+        var minUsd = parseFloat(minInput.value) || 0;
+        if (minUsd <= 0) { box.style.display = 'none'; return; }
+        box.style.display = '';
+
+        var anchorRaw = minUsd * rate;             // "you are here"
+        var b = snapBounds(anchorRaw);
+        var snap = b[0], lo = b[1], hi = b[2];      // raw snap boundaries
+
+        // State-dependent loop gateways (the whole point of hysteresis):
+        //   upper boundary $hi → leave UP at hi(1+m), return DOWN at hi(1−m)
+        //   lower boundary $lo → leave DOWN at lo(1−m), return UP at lo(1+m)
+        var upLeave   = hi * (1 + margin), upReturn   = hi * (1 - margin);
+        var downLeave = lo * (1 - margin), downReturn = lo * (1 + margin);
+
+        // shared "you are here" + current state
+        set('current-base', fmt(anchorRaw));
+        set('anchor', fmt(snap));
+        set('anchor-inline', fmt(snap));
+
+        // NEXT-level loop (current ⇄ tier above)
+        set('up-threshold', fmt(smartRound(upLeave)));
+        set('up-leave', fmt(upLeave));
+        set('up-leave-rate', fmt(upLeave / minUsd));
+        set('up-return', fmt(upReturn));
+        set('up-return-rate', fmt(upReturn / minUsd));
+
+        // PREVIOUS-level loop (current ⇄ tier below)
+        set('down-threshold', fmt(smartRound(downLeave)));
+        set('down-leave', fmt(downLeave));
+        set('down-leave-rate', fmt(downLeave / minUsd));
+        set('down-return', fmt(downReturn));
+        set('down-return-rate', fmt(downReturn / minUsd));
+
+        // The admin is redefining the threshold → it will re-anchor on save,
+        // so the "currently holding" lag note no longer applies.
+        var holdRow = box.querySelector('[data-hyst="holding-row"]');
+        if (holdRow) { holdRow.style.display = 'none'; }
+    }
+
+    ['input', 'change', 'keyup'].forEach(function (evt) {
+        minInput.addEventListener(evt, recompute);
+    });
+
+    /* Initial paint: run for new/non-holding tiers (keeps a fresh create form
+       in sync and hides the box when min is 0). Skip when the server marked
+       the band as "holding" so the lag indicator survives until the admin
+       edits the amount. */
+    if (box.getAttribute('data-allow-initial') === '1') {
+        recompute();
+    }
+})();
+</script>
+
+<style>
+/* Threshold hysteresis (Schmitt trigger) — trigger anatomy */
+.ls-hyst {
+    margin-top: 16px;
+    padding: 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: linear-gradient(180deg, #fbfdff 0%, #f6f9fc 100%);
+}
+.ls-hyst-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ls-hyst-title { font-weight: 650; font-size: 13px; color: #0f172a; letter-spacing: .01em; }
+.ls-hyst-badge {
+    font-size: 11px; font-weight: 600; color: #0369a1;
+    background: #e0f2fe; border-radius: 999px; padding: 2px 9px;
+}
+.ls-hyst-sub { margin: 8px 0 14px; font-size: 12px; color: #64748b; line-height: 1.5; }
+
+/* "You are here" shared anchor */
+.ls-hyst-here {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px;
+    padding: 11px 13px; background: #0f172a; color: #e2e8f0;
+    border-radius: 10px; margin-bottom: 12px;
+}
+.ls-hyst-here-tag {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: #38bdf8; background: rgba(56,189,248,.12); border-radius: 5px; padding: 2px 7px;
+}
+.ls-hyst-here-val { font-size: 17px; font-weight: 700; color: #fff; }
+.ls-hyst-here-meta { font-size: 11.5px; color: #94a3b8; margin-left: auto; }
+.ls-hyst-here-meta strong { color: #cbd5e1; }
+
+.ls-hyst-holding {
+    font-size: 12px; color: #92400e; background: #fef3c7;
+    border: 1px solid #fde68a; border-radius: 8px;
+    padding: 8px 11px; margin-bottom: 12px; line-height: 1.5;
+}
+
+/* Two direction cards */
+/* One stability-loop block per adjacent transition */
+.ls-hyst-loop { border: 1px solid #e8eef4; border-radius: 11px; background: #fff; overflow: hidden; margin-bottom: 12px; }
+.ls-hyst-loop:last-of-type { margin-bottom: 0; }
+.ls-hyst-loop-title {
+    padding: 8px 13px; font-size: 12px; font-weight: 700; letter-spacing: .01em;
+    border-bottom: 1px solid #eef2f7;
+}
+.ls-hyst-loop-up   .ls-hyst-loop-title { background: #ecfdf5; color: #047857; border-bottom-color: #bbf7d0; }
+.ls-hyst-loop-down .ls-hyst-loop-title { background: #fef2f2; color: #be123c; border-bottom-color: #fecdd3; }
+
+.ls-hyst-loop-body {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: stretch; gap: 12px;
+    padding: 13px;
+}
+@media (max-width: 640px) {
+    .ls-hyst-loop-body { grid-template-columns: 1fr; }
+}
+
+/* State chips on each side */
+.ls-hyst-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 104px; padding: 10px 12px; border-radius: 10px; text-align: center;
+}
+.ls-hyst-state-cur { background: #0f172a; }
+.ls-hyst-state-cur .ls-hyst-state-val, .ls-hyst-state-cur .ls-hyst-state-sym { color: #fff; }
+.ls-hyst-state-cur .ls-hyst-state-tag { color: #38bdf8; background: rgba(56,189,248,.14); }
+.ls-hyst-loop-up   .ls-hyst-state-nb { background: #ecfdf5; border: 1px solid #bbf7d0; }
+.ls-hyst-loop-down .ls-hyst-state-nb { background: #fef2f2; border: 1px solid #fecdd3; }
+.ls-hyst-state-tag {
+    font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em;
+    padding: 1px 6px; border-radius: 5px; margin-bottom: 5px; color: #64748b; background: #f1f5f9;
+}
+.ls-hyst-loop-up   .ls-hyst-state-nb .ls-hyst-state-tag { color: #047857; background: #d1fae5; }
+.ls-hyst-loop-down .ls-hyst-state-nb .ls-hyst-state-tag { color: #be123c; background: #ffe4e6; }
+.ls-hyst-state-val { font-size: 16px; font-weight: 700; color: #0f172a; line-height: 1.15; }
+.ls-hyst-state-sym { font-size: 11px; color: #64748b; }
+
+/* Center: two gateways + locked zone */
+.ls-hyst-gates { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.ls-hyst-gate { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: #334155; }
+.ls-hyst-gate-arrow { font-size: 14px; font-weight: 700; line-height: 1; }
+.ls-hyst-gate-go   .ls-hyst-gate-arrow { color: #475569; }
+.ls-hyst-gate-back .ls-hyst-gate-arrow { color: #94a3b8; }
+.ls-hyst-gate-text strong { color: #0f172a; font-size: 13px; }
+.ls-hyst-gate-rate { display: block; font-size: 10.5px; color: #94a3b8; margin-top: 1px; }
+
+/* The locked stability zone — visual centrepiece */
+.ls-hyst-zone {
+    text-align: center; padding: 8px 10px; border-radius: 9px;
+    background: repeating-linear-gradient(45deg, #f8fafc, #f8fafc 9px, #eef2f7 9px, #eef2f7 18px);
+    border: 1px dashed #cbd5e1;
+}
+.ls-hyst-zone-tag {
+    display: block; font-size: 10.5px; font-weight: 700; color: #475569;
+    text-transform: uppercase; letter-spacing: .04em;
+}
+.ls-hyst-zone-range { display: block; margin-top: 3px; font-size: 14px; font-weight: 700; color: #0f172a; }
+.ls-hyst-zone-dash { color: #94a3b8; font-weight: 400; }
+</style>

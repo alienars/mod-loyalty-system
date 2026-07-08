@@ -1,0 +1,294 @@
+<?php
+/**
+ * @var string $query
+ * @var array  $rows
+ * @var int    $total, $page, $perPage, $pageCount
+ * @var string $baseSymbol
+ * @var array  $tiers          Phase 9.6 — active tiers for filter dropdown
+ * @var int    $tierFilter
+ * @var string $statusFilter
+ * @var string $balanceMin, $balanceMax
+ * @var string $sort
+ */
+$clientLabel = function ($c) {
+    $name = trim(($c->firstname ?? '') . ' ' . ($c->lastname ?? ''));
+    if ($c->companyname) {
+        return $name !== '' ? $name . ' (' . $c->companyname . ')' : $c->companyname;
+    }
+    return $name !== '' ? $name : '—';
+};
+$hasActiveFilter = ($query !== '')
+    || ($tierFilter > 0)
+    || ($statusFilter !== '' && $statusFilter !== 'Active')
+    || ($balanceMin !== '' && $balanceMin !== null)
+    || ($balanceMax !== '' && $balanceMax !== null)
+    || ($sort !== '');
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Manage Credit</h1>
+        <p class="ls-page-subtitle">Inspect any client's loyalty ledger, grant or debit credit, refund spends, expire buckets.</p>
+    </div>
+</div>
+
+<form method="get" action="addonmodules.php" class="ls-filter-form">
+    <input type="hidden" name="module" value="loyaltySystem">
+    <input type="hidden" name="action" value="manage-credit">
+
+    <div class="ls-filter-grid">
+        <div class="ls-filter-field ls-filter-field-wide">
+            <label class="ls-filter-label" for="ls-f-q">Search</label>
+            <input id="ls-f-q" type="search" name="q" value="<?= htmlspecialchars($query) ?>"
+                   placeholder="ID, name, email, or company…" class="ls-input">
+        </div>
+
+        <div class="ls-filter-field">
+            <label class="ls-filter-label" for="ls-f-tier">Tier</label>
+            <select id="ls-f-tier" name="tier_id" class="ls-input">
+                <option value="0">All tiers</option>
+                <?php foreach ($tiers as $t): ?>
+                    <option value="<?= (int) $t->id ?>" <?= $tierFilter === (int) $t->id ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($t->name) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+
+        <div class="ls-filter-field">
+            <label class="ls-filter-label" for="ls-f-status">Client status</label>
+            <select id="ls-f-status" name="status" class="ls-input">
+                <?php foreach (['Active', 'Inactive', 'Closed', 'all'] as $s): ?>
+                    <option value="<?= htmlspecialchars($s) ?>" <?= $statusFilter === $s ? 'selected' : '' ?>>
+                        <?= $s === 'all' ? 'All statuses' : htmlspecialchars($s) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+
+        <div class="ls-filter-field">
+            <label class="ls-filter-label" for="ls-f-min">Min balance</label>
+            <input id="ls-f-min" type="number" step="0.01" min="0" name="balance_min"
+                   value="<?= htmlspecialchars((string) $balanceMin) ?>" class="ls-input" placeholder="0">
+        </div>
+
+        <div class="ls-filter-field">
+            <label class="ls-filter-label" for="ls-f-max">Max balance</label>
+            <input id="ls-f-max" type="number" step="0.01" min="0" name="balance_max"
+                   value="<?= htmlspecialchars((string) $balanceMax) ?>" class="ls-input" placeholder="∞">
+        </div>
+
+        <div class="ls-filter-field">
+            <label class="ls-filter-label" for="ls-f-sort">Sort by</label>
+            <select id="ls-f-sort" name="sort" class="ls-input">
+                <?php
+                $sortOpts = [
+                    ''             => 'Default',
+                    'balance_desc' => 'Balance (high → low)',
+                    'balance_asc'  => 'Balance (low → high)',
+                    'id_desc'      => 'Newest clients first',
+                ];
+                foreach ($sortOpts as $val => $label): ?>
+                    <option value="<?= htmlspecialchars($val) ?>" <?= $sort === $val ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($label) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+
+        <div class="ls-filter-actions">
+            <button type="submit" class="ls-btn ls-btn-primary">Apply filters</button>
+            <?php if ($hasActiveFilter): ?>
+                <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit') ?>" class="ls-btn ls-btn-secondary">Reset</a>
+            <?php endif; ?>
+        </div>
+    </div>
+</form>
+
+<style>
+.ls-filter-form { margin-bottom: 1rem; }
+.ls-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 0.75rem 1rem;
+    align-items: end;
+}
+.ls-filter-field-wide { grid-column: span 2; min-width: 220px; }
+.ls-filter-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 0.25rem;
+}
+.ls-filter-actions { display: flex; gap: 0.5rem; align-items: end; }
+/* Phase 9.7 — dual-metric mini chips under tier name */
+.ls-tier-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+}
+.ls-metric-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #64748b;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.ls-metric-chip i { font-size: 0.7rem; }
+.ls-metric-chip .ls-metric-label { color: #94a3b8; }
+.ls-metric-chip strong { color: #334155; font-weight: 600; }
+.ls-metric-chip.ls-metric-win {
+    background: rgba(34, 197, 94, 0.12);
+    color: #166534;
+    box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.25);
+}
+.ls-metric-chip.ls-metric-win .ls-metric-label { color: #15803d; }
+.ls-metric-chip.ls-metric-win strong { color: #14532d; font-weight: 700; }
+.ls-metric-chip.ls-metric-win i { color: #16a34a; }
+@media (max-width: 640px) {
+    .ls-filter-field-wide { grid-column: span 1; }
+}
+</style>
+
+<div class="ls-panel">
+    <div class="ls-panel-header">
+        <h2 class="ls-panel-title">
+            <?= $query === '' ? 'Clients by balance' : 'Search results' ?>
+            <span class="ls-muted" style="font-weight:400;">— <?= number_format($total) ?> total</span>
+        </h2>
+    </div>
+    <?php if (empty($rows)): ?>
+        <div class="ls-panel-body">
+            <p class="ls-empty"><?= $query === '' ? 'No clients with active loyalty balance yet.' : 'No clients match your search.' ?></p>
+        </div>
+    <?php else: ?>
+        <table class="ls-table">
+            <thead>
+                <tr>
+                    <th style="width:60px;">ID</th>
+                    <th>Client</th>
+                    <th>Email</th>
+                    <th>Tier</th>
+                    <th class="ls-right">Balance</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($rows as $c): ?>
+                <tr>
+                    <td class="ls-mono">
+                        <a href="clientssummary.php?userid=<?= (int) $c->id ?>" target="_blank"
+                           title="Open Client Summary in WHMCS">#<?= (int) $c->id ?></a>
+                    </td>
+                    <td>
+                        <a href="clientssummary.php?userid=<?= (int) $c->id ?>" target="_blank"
+                           title="Open Client Summary in WHMCS"><strong><?= htmlspecialchars($clientLabel($c)) ?></strong></a>
+                    </td>
+                    <td class="ls-muted"><?= htmlspecialchars($c->email ?: '—') ?></td>
+                    <td>
+                        <?php if ($c->tier): ?>
+                            <div class="ls-tier-name">
+                                <?php if ($c->tier->tier_color): ?>
+                                    <span class="ls-color-dot" style="background:<?= htmlspecialchars($c->tier->tier_color) ?>"></span>
+                                <?php endif; ?>
+                                <?= htmlspecialchars($c->tier->tier_name ?: 'Unassigned') ?>
+                            </div>
+                            <?php
+                                // Phase 9.12 — Use the LIVE winning method computed by
+                                // ClientLookupService (snapshot cross-checked against the
+                                // live tier threshold). When neither metric qualifies
+                                // (base-tier fallback) BOTH chips render neutral grey
+                                // so the table never lies about which condition triggered
+                                // the tier. The persisted `evaluation_method` is kept on
+                                // the row as `method_persisted` for diagnostic tooltips.
+                                $methodLive = isset($c->tier->method_live) ? (string) $c->tier->method_live : '';
+                                $methodStored = isset($c->tier->method_persisted) ? (string) $c->tier->method_persisted : '';
+                                $spendAt  = isset($c->tier->spend_at_eval)  ? (float) $c->tier->spend_at_eval  : 0.0;
+                                $walletAt = isset($c->tier->wallet_at_eval) ? (float) $c->tier->wallet_at_eval : 0.0;
+                                $spendWin  = ($methodLive === 'purchase');
+                                $walletWin = ($methodLive === 'wallet_shortcut');
+                                $tooltipSpend  = $spendWin  ? 'Granting metric — qualified by spend' : 'Spend at last evaluation';
+                                $tooltipWallet = $walletWin ? 'Granting metric — qualified by wallet' : 'WHMCS wallet at last evaluation';
+                                if ($methodLive === '' && $methodStored !== '') {
+                                    // Diagnostic note when the engine assigned the base
+                                    // tier as a fallback (no condition actually met).
+                                    $tooltipSpend  .= ' · stored method: ' . $methodStored;
+                                    $tooltipWallet .= ' · stored method: ' . $methodStored;
+                                }
+                            ?>
+                            <div class="ls-tier-metrics">
+                                <span class="ls-metric-chip <?= $spendWin ? 'ls-metric-win' : '' ?>"
+                                      title="<?= htmlspecialchars($tooltipSpend) ?>">
+                                    <i class="fas fa-coins"></i>
+                                    <span class="ls-metric-label">Spend</span>
+                                    <strong><?= number_format($spendAt, 0) ?></strong>
+                                </span>
+                                <span class="ls-metric-chip <?= $walletWin ? 'ls-metric-win' : '' ?>"
+                                      title="<?= htmlspecialchars($tooltipWallet) ?>">
+                                    <i class="fas fa-wallet"></i>
+                                    <span class="ls-metric-label">Wallet</span>
+                                    <strong><?= number_format($walletAt, 0) ?></strong>
+                                </span>
+                            </div>
+                        <?php else: ?>
+                            <span class="ls-muted">unassigned</span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="ls-right ls-mono">
+                        <?php if ($c->balance > 0): ?>
+                            <strong><?= number_format($c->balance, 2) ?></strong> <span class="ls-muted"><?= htmlspecialchars($baseSymbol) ?></span>
+                        <?php else: ?>
+                            <span class="ls-muted">0</span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <span class="ls-badge <?= $c->status === 'Active' ? 'ls-badge-green' : 'ls-badge-red' ?>">
+                            <?= htmlspecialchars($c->status ?: '—') ?>
+                        </span>
+                    </td>
+                    <td>
+                        <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=view&id=' . (int) $c->id) ?>"
+                           class="ls-btn ls-btn-secondary ls-btn-sm">Manage →</a>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</div>
+
+<?php if ($pageCount > 1): ?>
+    <div class="ls-pagination">
+        <?php
+        // Phase 9.6: preserve every filter in the pagination links.
+        $linkParams = [
+            'q'           => $query,
+            'tier_id'     => $tierFilter > 0 ? $tierFilter : '',
+            'status'      => $statusFilter,
+            'balance_min' => $balanceMin,
+            'balance_max' => $balanceMax,
+            'sort'        => $sort,
+        ];
+        $linkParams = array_filter($linkParams, function ($v) { return $v !== '' && $v !== null; });
+        $linkBase = $baseUrl . '&action=manage-credit'
+            . ($linkParams ? '&' . http_build_query($linkParams) : '')
+            . '&page=';
+        if ($page > 1):
+        ?>
+            <a href="<?= htmlspecialchars($linkBase . ($page - 1)) ?>" class="ls-btn ls-btn-secondary ls-btn-sm">← Prev</a>
+        <?php endif; ?>
+        <span class="ls-muted">Page <?= $page ?> of <?= $pageCount ?></span>
+        <?php if ($page < $pageCount): ?>
+            <a href="<?= htmlspecialchars($linkBase . ($page + 1)) ?>" class="ls-btn ls-btn-secondary ls-btn-sm">Next →</a>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>

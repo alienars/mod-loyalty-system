@@ -1,0 +1,75 @@
+<?php
+/**
+ * @var object $group
+ * @var array  $tiers   stdClass[] of active tiers, ordered
+ * @var array  $matrix  tier_id => row stdClass { buy_earn_rate, renew_earn_rate }
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Earn Rate Matrix — <?= htmlspecialchars($group->name) ?></h1>
+        <p class="ls-page-subtitle">Set new-purchase and renewal earn percentages, one row per active tier. Zero-zero rows are not stored.</p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups') ?>" class="ls-btn ls-btn-secondary">← Back</a>
+</div>
+
+<?php if (empty($tiers)): ?>
+    <div class="ls-panel">
+        <div class="ls-panel-body">
+            <p class="ls-empty">No active tiers configured. Create tiers under <a href="<?= htmlspecialchars($baseUrl . '&action=tiers') ?>">Tiers</a> first.</p>
+        </div>
+    </div>
+<?php else: ?>
+    <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=matrix&id=' . (int) $group->id) ?>" class="ls-form">
+        <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+
+        <div class="ls-panel">
+            <table class="ls-table ls-table-matrix">
+                <thead>
+                    <tr>
+                        <th>Tier</th>
+                        <th style="width:200px;">New Purchase %</th>
+                        <th style="width:200px;">Renewal %</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($tiers as $t):
+                    $row = $matrix[(int) $t->id] ?? null;
+                    $newPct = $row ? (float) $row->buy_earn_rate : 0;
+                    $renPct = $row ? (float) $row->renew_earn_rate : 0;
+                ?>
+                    <tr>
+                        <td>
+                            <div class="ls-tier-name">
+                                <?php if ($t->color): ?>
+                                    <span class="ls-color-dot" style="background:<?= htmlspecialchars($t->color) ?>"></span>
+                                <?php endif; ?>
+                                <strong><?= htmlspecialchars($t->name) ?></strong>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="ls-pct-input">
+                                <input type="number" name="rows[<?= (int) $t->id ?>][new]" value="<?= htmlspecialchars((string) $newPct) ?>"
+                                       class="ls-input" min="0" max="100" step="0.01">
+                                <span class="ls-pct-suffix">%</span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="ls-pct-input">
+                                <input type="number" name="rows[<?= (int) $t->id ?>][renewal]" value="<?= htmlspecialchars((string) $renPct) ?>"
+                                       class="ls-input" min="0" max="100" step="0.01">
+                                <span class="ls-pct-suffix">%</span>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="ls-form-actions">
+            <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups') ?>" class="ls-btn ls-btn-secondary">Cancel</a>
+            <button type="submit" class="ls-btn ls-btn-primary">Save Matrix</button>
+        </div>
+    </form>
+<?php endif; ?>

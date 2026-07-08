@@ -1,0 +1,117 @@
+<?php
+/**
+ * Phase 13 — Access Denied placeholder.
+ *
+ * Rendered by the AdminRouter when an admin attempts to reach a
+ * controller/action without the required scope. Handles two cases
+ * with one template:
+ *
+ *   • The admin has NO scopes at all → "you have no permissions
+ *     assigned, ask your administrator".
+ *
+ *   • The admin has SOME scopes but not the one they tried → "you
+ *     don't have access to this section; here's what you CAN do".
+ *
+ * @var string $requiredScope    The scope that was missing
+ * @var string $attemptedAction  Which action they tried
+ * @var array  $grantedScopes    The admin's actual scope list (empty for case 1)
+ * @var string $roleName         Their role name (for context in the message)
+ * @var array  $accessibleSections  array of {action, label, scope} they CAN reach
+ */
+?>
+
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($t('rbac_denied_title')) ?></h1>
+        <p class="ls-page-subtitle"><?= htmlspecialchars($t('rbac_denied_subtitle')) ?></p>
+    </div>
+</div>
+
+<div class="ls-rbac-denied-card">
+    <div class="ls-rbac-denied-icon">🔒</div>
+
+    <?php if (empty($grantedScopes)): ?>
+        <h2><?= htmlspecialchars($t('rbac_denied_none_title')) ?></h2>
+        <p class="ls-rbac-denied-message">
+            <?= sprintf(htmlspecialchars($t('rbac_denied_none_message')), '<strong>' . htmlspecialchars($roleName) . '</strong>') ?>
+        </p>
+    <?php else: ?>
+        <h2><?= htmlspecialchars($t('rbac_denied_specific_title')) ?></h2>
+        <p class="ls-rbac-denied-message">
+            <?= sprintf(
+                htmlspecialchars($t('rbac_denied_specific_message')),
+                '<code>' . htmlspecialchars($requiredScope) . '</code>',
+                '<strong>' . htmlspecialchars($roleName) . '</strong>'
+            ) ?>
+        </p>
+
+        <?php if (!empty($accessibleSections)): ?>
+            <div class="ls-rbac-denied-accessible">
+                <h3><?= htmlspecialchars($t('rbac_denied_accessible_title')) ?></h3>
+                <ul>
+                    <?php foreach ($accessibleSections as $section): ?>
+                        <li>
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=' . $section['action']) ?>">
+                                <?= htmlspecialchars($t($section['label'])) /* router passes nav_* key */ ?>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
+    <?php endif; ?>
+
+    <div class="ls-rbac-denied-help">
+        <small>
+            <?= htmlspecialchars($t('rbac_denied_help_attempted')) ?>:
+            <code><?= htmlspecialchars($attemptedAction) ?></code>
+            &middot;
+            <?= htmlspecialchars($t('rbac_denied_help_required')) ?>:
+            <code><?= htmlspecialchars($requiredScope) ?></code>
+        </small>
+    </div>
+</div>
+
+<style>
+.ls-rbac-denied-card {
+    max-width: 640px; margin: 40px auto;
+    padding: 40px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    text-align: center;
+}
+.ls-rbac-denied-icon { font-size: 64px; margin-bottom: 16px; opacity: 0.85; }
+.ls-rbac-denied-card h2 { margin: 0 0 12px; color: #0f172a; font-size: 22px; }
+.ls-rbac-denied-message {
+    color: #475569; font-size: 14px; line-height: 1.6;
+    margin: 0 0 24px;
+}
+.ls-rbac-denied-accessible {
+    text-align: left;
+    padding: 16px 20px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    margin: 0 0 20px;
+}
+.ls-rbac-denied-accessible h3 {
+    margin: 0 0 10px;
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: #64748b; font-weight: 700;
+}
+.ls-rbac-denied-accessible ul { margin: 0; padding-left: 20px; }
+.ls-rbac-denied-accessible li { padding: 4px 0; font-size: 14px; }
+.ls-rbac-denied-accessible a { color: #3b82f6; text-decoration: none; font-weight: 500; }
+.ls-rbac-denied-accessible a:hover { text-decoration: underline; }
+.ls-rbac-denied-help {
+    padding-top: 16px;
+    border-top: 1px solid #f1f5f9;
+    color: #94a3b8; font-size: 11.5px;
+}
+.ls-rbac-denied-help code {
+    background: #f1f5f9; padding: 1px 5px; border-radius: 4px;
+    font-family: 'SFMono-Regular', Menlo, monospace; font-size: 11px;
+    color: #1e293b;
+}
+</style>

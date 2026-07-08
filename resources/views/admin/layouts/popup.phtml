@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en" dir="<?= isset($isRtl) && $isRtl ? 'rtl' : 'ltr' ?>">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Loyalty Credit</title>
+    <style>
+        /* ── Reset / base ─────────────────────────────────────────── */
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body {
+            margin: 0; padding: 0;
+            background: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                         "Helvetica Neue", Arial, sans-serif;
+            font-size: 14px; color: #1e293b; line-height: 1.5;
+        }
+        .ls-popup-body { max-width: 900px; margin: 0 auto; padding: 20px 20px 40px; }
+
+        /* ── Flash messages ───────────────────────────────────────── */
+        .ls-flash {
+            border-radius: 6px; padding: 10px 36px 10px 14px;
+            margin-bottom: 14px; font-size: 0.875rem; position: relative;
+        }
+        .ls-flash-success { background:#f0fdf4; border:1px solid #bbf7d0; color:#15803d; }
+        .ls-flash-danger,
+        .ls-flash-error   { background:#fef2f2; border:1px solid #fecaca; color:#dc2626; }
+        .ls-flash-warning { background:#fffbeb; border:1px solid #fde68a; color:#b45309; }
+        .ls-flash-info    { background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; }
+        .ls-flash-close {
+            position:absolute; right:10px; top:8px;
+            background:none; border:none; cursor:pointer;
+            font-size:1rem; color:inherit; opacity:.6; line-height:1; padding:0;
+        }
+        .ls-flash-close:hover { opacity:1; }
+
+        /* ── Buttons ──────────────────────────────────────────────── */
+        .btn {
+            display:inline-block; padding:6px 14px; font-size:0.875rem;
+            font-weight:500; border-radius:6px; border:1px solid transparent;
+            cursor:pointer; text-decoration:none; text-align:center;
+            transition:opacity .15s, background .15s; white-space:nowrap;
+        }
+        .btn:hover { opacity:.88; text-decoration:none; }
+        .btn-sm { padding:4px 10px; font-size:0.8rem; }
+        .btn-xs { padding:2px 8px;  font-size:0.75rem; }
+        .btn-success  { background:#16a34a; color:#fff; border-color:#15803d; }
+        .btn-danger   { background:#dc2626; color:#fff; border-color:#b91c1c; }
+        .btn-warning  { background:#d97706; color:#fff; border-color:#b45309; }
+        .btn-primary  { background:#2563eb; color:#fff; border-color:#1d4ed8; }
+        .btn-default,
+        .btn-secondary { background:#fff; color:#374151; border-color:#d1d5db; }
+        .btn-default:hover,
+        .btn-secondary:hover { background:#f9fafb; }
+        .btn:disabled, .btn[disabled] { opacity:.45; cursor:not-allowed; }
+
+        /* ── Alerts (Bootstrap compat) ────────────────────────────── */
+        .alert {
+            padding:10px 14px; border-radius:6px; border:1px solid transparent;
+            margin-bottom:14px; font-size:0.875rem;
+        }
+        .alert-success { background:#f0fdf4; border-color:#bbf7d0; color:#15803d; }
+        .alert-danger  { background:#fef2f2; border-color:#fecaca; color:#dc2626; }
+        .alert-warning { background:#fffbeb; border-color:#fde68a; color:#b45309; }
+        .alert-info    { background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8; }
+    </style>
+</head>
+<body>
+<div class="ls-popup-body">
+
+    <?php if (!empty($flash)): ?>
+    <?php foreach ($flash as $msg):
+        $ftype = isset($msg['type']) ? $msg['type'] : 'info';
+        $ftype = ($ftype === 'error') ? 'danger' : $ftype;
+    ?>
+    <div class="ls-flash ls-flash-<?= htmlspecialchars($ftype, ENT_QUOTES, 'UTF-8') ?>" role="alert">
+        <?= htmlspecialchars($msg['message'], ENT_QUOTES, 'UTF-8') ?>
+        <button class="ls-flash-close" onclick="this.parentNode.remove()" aria-label="Close">&times;</button>
+    </div>
+    <?php endforeach; ?>
+    <?php endif; ?>
+
+    <?= $content ?>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<?php
+/**
+ * @var array  $tierDistribution
+ * @var object $liability
+ * @var object $redemption
+ * @var array  $topClients
+ * @var object $codeStats
+ * @var string $currencySymbol
+ * @var string $manageCreditBaseUrl
+ * @var callable $t
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($t('reports_title')) ?></h1>
+        <p class="ls-page-subtitle"><?= htmlspecialchars($t('reports_subtitle')) ?></p>
+    </div>
+</div>
+
+<!-- ─── Liability summary cards ────────────────────────────────────── -->
+<div class="ls-grid ls-grid-4" style="margin-bottom:24px;">
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('reports_liability_label_total')) ?></div>
+        <div class="ls-card-value"><?= htmlspecialchars($liability->total_amount) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($currencySymbol) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('reports_liability_label_clients')) ?></div>
+        <div class="ls-card-value"><?= number_format($liability->clients_with_balance) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($t('reports_liability_label_avg')) ?>: <?= htmlspecialchars($liability->avg_per_client) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('reports_liability_label_buckets')) ?></div>
+        <div class="ls-card-value"><?= number_format($liability->bucket_count) ?></div>
+        <div class="ls-card-hint">active</div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('reports_codes_total')) ?></div>
+        <div class="ls-card-value"><?= number_format($codeStats->total) ?></div>
+        <div class="ls-card-hint">
+            <span class="ls-muted"><?= number_format($codeStats->active) ?> <?= htmlspecialchars($t('reports_codes_active')) ?></span>
+        </div>
+    </div>
+</div>
+
+<!-- ─── Tier distribution + Redemption side-by-side ─────────────────── -->
+<div class="ls-grid ls-grid-2 ls-mt-6">
+    <div class="ls-panel">
+        <div class="ls-panel-header">
+            <h2 class="ls-panel-title"><?= htmlspecialchars($t('reports_section_tier_dist')) ?></h2>
+        </div>
+        <div class="ls-panel-body">
+            <?php if (empty($tierDistribution)): ?>
+                <p class="ls-empty"><?= htmlspecialchars($t('reports_no_data')) ?></p>
+            <?php else: ?>
+                <?php foreach ($tierDistribution as $row): ?>
+                    <div class="ls-report-row">
+                        <div class="ls-report-label">
+                            <span class="ls-color-dot" style="background: <?= htmlspecialchars($row->tier_color) ?>;"></span>
+                            <span><?= htmlspecialchars($row->tier_name) ?></span>
+                        </div>
+                        <div class="ls-report-bar-track">
+                            <div class="ls-report-bar-fill"
+                                 style="width: <?= htmlspecialchars((string) $row->percentage) ?>%; background: <?= htmlspecialchars($row->tier_color) ?>;"></div>
+                        </div>
+                        <div class="ls-report-value">
+                            <strong><?= number_format($row->client_count) ?></strong>
+                            <span class="ls-muted"><?= htmlspecialchars((string) $row->percentage) ?>%</span>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <div class="ls-panel">
+        <div class="ls-panel-header">
+            <h2 class="ls-panel-title"><?= htmlspecialchars($t('reports_section_redemption')) ?></h2>
+        </div>
+        <div class="ls-panel-body">
+            <table class="ls-table" style="margin:-12px -16px;width:calc(100% + 32px);">
+                <thead>
+                    <tr>
+                        <th><?= htmlspecialchars($t('reports_col_type')) ?></th>
+                        <th class="ls-right"><?= htmlspecialchars($t('reports_col_amount')) ?></th>
+                        <th class="ls-right"><?= htmlspecialchars($t('reports_col_count')) ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <span class="ls-badge ls-badge-green"><?= htmlspecialchars($t('reports_redemption_earned')) ?></span>
+                        </td>
+                        <td class="ls-right ls-mono">+ <?= htmlspecialchars($redemption->earned) ?></td>
+                        <td class="ls-right ls-mono"><?= number_format($redemption->earn_count) ?></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <span class="ls-badge ls-badge-amber"><?= htmlspecialchars($t('reports_redemption_consumed')) ?></span>
+                        </td>
+                        <td class="ls-right ls-mono">− <?= htmlspecialchars($redemption->consumed) ?></td>
+                        <td class="ls-right ls-mono"><?= number_format($redemption->consume_count) ?></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <span class="ls-badge ls-badge-red"><?= htmlspecialchars($t('reports_redemption_expired')) ?></span>
+                        </td>
+                        <td class="ls-right ls-mono">− <?= htmlspecialchars($redemption->expired) ?></td>
+                        <td class="ls-right ls-mono"><?= number_format($redemption->expire_count) ?></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <span class="ls-badge ls-badge-green"><?= htmlspecialchars($t('reports_redemption_refunded')) ?></span>
+                        </td>
+                        <td class="ls-right ls-mono">+ <?= htmlspecialchars($redemption->refunded) ?></td>
+                        <td class="ls-right ls-mono"><?= number_format($redemption->refund_count) ?></td>
+                    </tr>
+                    <tr style="border-top:2px solid var(--ls-border);">
+                        <td><strong><?= htmlspecialchars($t('reports_redemption_net')) ?></strong></td>
+                        <td class="ls-right ls-mono" style="color: <?= $redemption->net_raw >= 0 ? 'var(--ls-success-text)' : 'var(--ls-danger-text)' ?>;">
+                            <strong><?= $redemption->net_raw >= 0 ? '+' : '' ?><?= htmlspecialchars($redemption->net) ?></strong>
+                        </td>
+                        <td></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ─── Top clients by balance ──────────────────────────────────────── -->
+<div class="ls-panel ls-mt-6">
+    <div class="ls-panel-header">
+        <h2 class="ls-panel-title"><?= htmlspecialchars($t('reports_section_top_clients')) ?></h2>
+    </div>
+    <?php if (empty($topClients)): ?>
+        <div class="ls-panel-body"><p class="ls-empty"><?= htmlspecialchars($t('reports_no_data')) ?></p></div>
+    <?php else: ?>
+        <table class="ls-table">
+            <thead>
+                <tr>
+                    <th><?= htmlspecialchars($t('reports_col_client')) ?></th>
+                    <th><?= htmlspecialchars($t('reports_col_email')) ?></th>
+                    <th><?= htmlspecialchars($t('reports_col_tier')) ?></th>
+                    <th class="ls-right"><?= htmlspecialchars($t('reports_col_balance')) ?></th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($topClients as $c): ?>
+                    <tr>
+                        <td>
+                            <a href="clientssummary.php?userid=<?= (int) $c->client_id ?>" target="_blank"
+                               title="Open Client Summary in WHMCS">
+                                <strong><?= htmlspecialchars($c->name) ?></strong>
+                                <div class="ls-mono ls-muted">#<?= (int) $c->client_id ?></div>
+                            </a>
+                        </td>
+                        <td class="ls-muted"><?= htmlspecialchars($c->email ?: '—') ?></td>
+                        <td>
+                            <div class="ls-tier-name">
+                                <span class="ls-color-dot" style="background: <?= htmlspecialchars($c->tier_color) ?>;"></span>
+                                <?= htmlspecialchars($c->tier_name) ?>
+                            </div>
+                        </td>
+                        <td class="ls-right ls-mono"><strong><?= htmlspecialchars($c->balance_formatted) ?></strong></td>
+                        <td>
+                            <a href="<?= htmlspecialchars($manageCreditBaseUrl . '&do=view&id=' . (int) $c->client_id) ?>"
+                               class="ls-btn ls-btn-secondary ls-btn-sm"><?= htmlspecialchars($t('reports_view_client')) ?></a>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</div>
+
+<!-- ─── Discount code statistics ────────────────────────────────────── -->
+<div class="ls-panel ls-mt-6">
+    <div class="ls-panel-header">
+        <h2 class="ls-panel-title"><?= htmlspecialchars($t('reports_section_code_stats')) ?></h2>
+    </div>
+    <div class="ls-panel-body">
+        <div class="ls-grid ls-grid-4">
+            <div>
+                <div class="ls-card-label"><?= htmlspecialchars($t('reports_codes_active')) ?></div>
+                <div style="font-size:22px;font-weight:600;margin-top:4px;"><?= number_format($codeStats->active) ?></div>
+            </div>
+            <div>
+                <div class="ls-card-label"><?= htmlspecialchars($t('reports_codes_used')) ?></div>
+                <div style="font-size:22px;font-weight:600;margin-top:4px;"><?= number_format($codeStats->used) ?></div>
+            </div>
+            <div>
+                <div class="ls-card-label"><?= htmlspecialchars($t('reports_codes_expired')) ?></div>
+                <div style="font-size:22px;font-weight:600;margin-top:4px;"><?= number_format($codeStats->expired) ?></div>
+            </div>
+            <div>
+                <div class="ls-card-label"><?= htmlspecialchars($t('reports_codes_revoked')) ?></div>
+                <div style="font-size:22px;font-weight:600;margin-top:4px;"><?= number_format($codeStats->revoked) ?></div>
+            </div>
+        </div>
+        <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--ls-border);">
+            <div class="ls-kv">
+                <div class="ls-kv-key"><?= htmlspecialchars($t('reports_codes_total_value')) ?></div>
+                <div class="ls-kv-val ls-mono"><?= htmlspecialchars($codeStats->total_value_issued) ?></div>
+            </div>
+            <div class="ls-kv">
+                <div class="ls-kv-key"><?= htmlspecialchars($t('reports_codes_total_value_used')) ?></div>
+                <div class="ls-kv-val ls-mono"><?= htmlspecialchars($codeStats->total_value_used) ?></div>
+            </div>
+        </div>
+    </div>
+</div>

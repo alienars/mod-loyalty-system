@@ -1,0 +1,54 @@
+<?php
+/**
+ * @var object|null $group
+ * @var array $values
+ * @var array $errors
+ * @var bool $isEdit
+ */
+$err = function ($field) use ($errors) {
+    return isset($errors[$field]) ? '<div class="ls-field-error">' . htmlspecialchars($errors[$field]) . '</div>' : '';
+};
+$id = $isEdit ? (int) $group->id : 0;
+$formAction = $baseUrl . '&action=product-groups&do=' . ($isEdit ? 'update&id=' . $id : 'store');
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= $isEdit ? 'Edit Product Group' : 'New Product Group' ?></h1>
+        <p class="ls-page-subtitle"><?= $isEdit ? 'Update name, description, and status.' : 'After creating, you\'ll be sent to add items.' ?></p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups') ?>" class="ls-btn ls-btn-secondary">← Back</a>
+</div>
+
+<form method="post" action="<?= htmlspecialchars($formAction) ?>" class="ls-form">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+
+    <div class="ls-panel">
+        <div class="ls-panel-body">
+            <div class="ls-field">
+                <label class="ls-field-label">Name</label>
+                <input type="text" name="name" value="<?= htmlspecialchars($values['name']) ?>" class="ls-input" required maxlength="120">
+                <div class="ls-field-help">e.g. <code>Web Hosting</code>, <code>VPS Plans</code>, <code>.ir Domains</code>.</div>
+                <?= $err('name') ?>
+            </div>
+            <div class="ls-field">
+                <label class="ls-field-label">Description</label>
+                <textarea name="description" class="ls-input ls-textarea" rows="3" style="font-family:inherit; font-size:13px;"><?= htmlspecialchars($values['description']) ?></textarea>
+                <div class="ls-field-help">Internal note; not shown to clients.</div>
+            </div>
+            <div class="ls-field">
+                <label class="ls-switch-row">
+                    <span class="ls-switch">
+                        <input type="checkbox" name="is_active" value="1" <?= !empty($values['is_active']) ? 'checked' : '' ?>>
+                        <span class="ls-switch-slider"></span>
+                    </span>
+                    <span>Active</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="ls-form-actions">
+        <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups') ?>" class="ls-btn ls-btn-secondary">Cancel</a>
+        <button type="submit" class="ls-btn ls-btn-primary"><?= $isEdit ? 'Save Changes' : 'Create Group' ?></button>
+    </div>
+</form>

@@ -1,0 +1,50 @@
+<?php
+/**
+ * Main admin layout. Variables in scope (extracted from controller):
+ *   $moduleName, $moduleVersion, $currentAction, $navItems, $flash,
+ *   $baseUrl, $csrfToken, $cssInline, $content, $lang, $t, $isRtl, $navModuleLabel
+ */
+$dirAttr = !empty($isRtl) ? ' dir="rtl"' : '';
+?>
+<style><?= $cssInline ?></style>
+
+<div class="ls-app"<?= $dirAttr ?>>
+    <aside class="ls-sidebar">
+        <div class="ls-brand">
+            <div class="ls-brand-logo">L</div>
+            <div class="ls-brand-meta">
+                <?php /* Phase 11.6 — Version label removed from the brand
+                        block. The single source of truth for the
+                        version is the sidebar footer below. */ ?>
+                <div class="ls-brand-name"><?= htmlspecialchars($moduleName) ?></div>
+            </div>
+        </div>
+        <nav class="ls-nav">
+            <?php foreach ($navItems as $item): ?>
+                <a href="<?= htmlspecialchars($baseUrl . '&action=' . $item['action']) ?>"
+                   class="ls-nav-item<?= $currentAction === $item['action'] ? ' is-active' : '' ?>">
+                    <span class="ls-nav-icon"><?= $item['icon'] ?></span>
+                    <span class="ls-nav-label"><?= htmlspecialchars($item['label']) ?></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+        <div class="ls-sidebar-footer">
+            <div class="ls-sidebar-foot-label"><?= htmlspecialchars($navModuleLabel) ?></div>
+            <div class="ls-sidebar-foot-val">v<?= htmlspecialchars($moduleVersion) ?></div>
+        </div>
+    </aside>
+
+    <main class="ls-main">
+        <?php if (!empty($flash)): ?>
+            <div class="ls-flashes">
+                <?php foreach ($flash as $f): ?>
+                    <div class="ls-flash ls-flash-<?= htmlspecialchars($f['type']) ?>">
+                        <?= htmlspecialchars($f['message']) ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <?= $content ?>
+    </main>
+</div>

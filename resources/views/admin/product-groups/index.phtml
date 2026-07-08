@@ -1,0 +1,160 @@
+<?php
+/**
+ * @var array $groups          decorated stdClass[] { row, item_count }
+ * @var array $overviewTiers   active tiers ordered (Phase 10.4)
+ * @var array $overviewGroups  pivot grid {row, cells[tier_id => {new_pct, renewal_pct, has_row}]} (Phase 10.4)
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Product Groups</h1>
+        <p class="ls-page-subtitle">Bundle WHMCS products, addons, and TLDs into loyalty-aware groups.</p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=create') ?>" class="ls-btn ls-btn-primary">+ New Group</a>
+</div>
+
+<div class="ls-panel">
+    <?php if (empty($groups)): ?>
+        <div class="ls-panel-body">
+            <p class="ls-empty">No product groups yet. Create one to start mapping discounts to your catalog.</p>
+        </div>
+    <?php else: ?>
+        <table class="ls-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Description</th>
+                    <th>Items</th>
+                    <th>Status</th>
+                    <th style="width:280px;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($groups as $g): $r = $g->row; ?>
+                <tr>
+                    <td><strong><?= htmlspecialchars($r->name) ?></strong></td>
+                    <td class="ls-muted">
+                        <?= $r->description ? htmlspecialchars($r->description) : '<em>—</em>' ?>
+                    </td>
+                    <td><?= number_format($g->item_count) ?></td>
+                    <td>
+                        <?php if ((int) $r->is_active === 1): ?>
+                            <span class="ls-badge ls-badge-green">active</span>
+                        <?php else: ?>
+                            <span class="ls-badge ls-badge-red">inactive</span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <div class="ls-actions">
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=items&id=' . (int) $r->id) ?>" class="ls-btn ls-btn-secondary ls-btn-sm">Items</a>
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=matrix&id=' . (int) $r->id) ?>" class="ls-btn ls-btn-secondary ls-btn-sm">Earn Rates</a>
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=edit&id=' . (int) $r->id) ?>" class="ls-btn-icon" title="Edit">✎</a>
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=toggle&id=' . (int) $r->id) ?>">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn-icon" title="Toggle active">⊘</button>
+                            </form>
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=delete&id=' . (int) $r->id) ?>"
+                                  onsubmit="return confirm('Delete group &quot;<?= htmlspecialchars(addslashes($r->name)) ?>&quot;? Items and discount rows will be removed too.');">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn-icon ls-btn-icon-danger" title="Delete">✕</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</div>
+
+<?php /* ── Phase 10.4 — Consolidated overview matrix ──────────────────
+       Rows = product groups · columns = tiers × (Purchase % / Renewal %)
+       This mirrors the reference image exactly so admins can see the
+       whole matrix at a glance. Click any cell to jump into the editor. */ ?>
+<?php if (!empty($overviewGroups) && !empty($overviewTiers)): ?>
+    <div class="ls-panel ls-mt-6">
+        <div class="ls-panel-header">
+            <h2 class="ls-panel-title">Tier × Group Overview</h2>
+            <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                Full discount matrix at a glance. Click any group row to open its editor.
+            </p>
+        </div>
+        <div class="ls-panel-body" style="overflow-x:auto;">
+            <style>
+                .ls-matrix-overview { width:100%; min-width:760px; border-collapse:separate; border-spacing:0; font-size:13px; }
+                .ls-matrix-overview th, .ls-matrix-overview td { padding:10px 12px; border-bottom:1px solid #f1f5f9; }
+                .ls-matrix-overview thead th { background:#f6f9fc; color:#64748b; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; border-bottom:1px solid #e2e8f0; }
+                .ls-matrix-overview tbody tr:hover { background:#f8fafc; }
+                .ls-matrix-overview tbody tr:last-child td { border-bottom:none; }
+                .ls-matrix-tier-head { text-align:center; padding:6px 12px 4px; }
+                .ls-matrix-tier-head .tier-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; background:#f1f5f9; color:#334155; font-weight:700; font-size:11px; }
+                .ls-matrix-tier-head .tier-dot { width:8px; height:8px; border-radius:50%; }
+                .ls-matrix-sub { background:#f8fafc; color:#94a3b8; font-size:10px; text-align:center; padding:4px 8px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; }
+                .ls-matrix-cell { text-align:center; font-variant-numeric:tabular-nums; font-weight:600; color:#334155; }
+                .ls-matrix-cell.is-empty { color:#cbd5e1; font-weight:400; }
+                .ls-matrix-cell.is-purchase { background:rgba(83,116,185,0.04); }
+                .ls-matrix-cell.is-renewal  { background:rgba(39,174,96,0.04); }
+                .ls-matrix-group-cell { font-weight:700; color:#0f172a; white-space:nowrap; }
+                .ls-matrix-group-cell a { color:#0f172a; text-decoration:none; }
+                .ls-matrix-group-cell a:hover { color:var(--ls-primary); }
+                .ls-matrix-legend { display:flex; gap:14px; margin-top:10px; font-size:12px; color:#64748b; }
+                .ls-matrix-legend .swatch { display:inline-block; width:10px; height:10px; border-radius:2px; margin-inline-end:6px; vertical-align:middle; }
+                .ls-matrix-legend .sw-purchase { background:rgba(83,116,185,0.4); }
+                .ls-matrix-legend .sw-renewal  { background:rgba(39,174,96,0.4); }
+            </style>
+            <table class="ls-matrix-overview">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="text-align:left;">Product Group</th>
+                        <?php foreach ($overviewTiers as $t): ?>
+                            <th colspan="2" class="ls-matrix-tier-head">
+                                <span class="tier-chip">
+                                    <?php if (!empty($t->color)): ?>
+                                        <span class="tier-dot" style="background:<?= htmlspecialchars($t->color) ?>;"></span>
+                                    <?php endif; ?>
+                                    <?= htmlspecialchars($t->name) ?>
+                                </span>
+                            </th>
+                        <?php endforeach; ?>
+                    </tr>
+                    <tr>
+                        <?php foreach ($overviewTiers as $t): ?>
+                            <th class="ls-matrix-sub">Purchase %</th>
+                            <th class="ls-matrix-sub">Renewal %</th>
+                        <?php endforeach; ?>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($overviewGroups as $g):
+                        $editUrl = $baseUrl . '&action=product-groups&do=matrix&id=' . (int) $g->row->id;
+                    ?>
+                        <tr>
+                            <td class="ls-matrix-group-cell">
+                                <a href="<?= htmlspecialchars($editUrl) ?>"
+                                   title="Edit matrix for &quot;<?= htmlspecialchars($g->row->name) ?>&quot;">
+                                    <?= htmlspecialchars($g->row->name) ?>
+                                </a>
+                            </td>
+                            <?php foreach ($overviewTiers as $t):
+                                $cell = $g->cells[(int) $t->id];
+                                $newEmpty = !$cell->has_row || $cell->new_pct <= 0;
+                                $renEmpty = !$cell->has_row || $cell->renewal_pct <= 0;
+                            ?>
+                                <td class="ls-matrix-cell is-purchase <?= $newEmpty ? 'is-empty' : '' ?>">
+                                    <?= $newEmpty ? '—' : (rtrim(rtrim(number_format($cell->new_pct, 2), '0'), '.') . '%') ?>
+                                </td>
+                                <td class="ls-matrix-cell is-renewal <?= $renEmpty ? 'is-empty' : '' ?>">
+                                    <?= $renEmpty ? '—' : (rtrim(rtrim(number_format($cell->renewal_pct, 2), '0'), '.') . '%') ?>
+                                </td>
+                            <?php endforeach; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            <div class="ls-matrix-legend">
+                <span><span class="swatch sw-purchase"></span> Purchase % — applied at cart checkout</span>
+                <span><span class="swatch sw-renewal"></span> Renewal % — added as a line item to renewal invoices</span>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>

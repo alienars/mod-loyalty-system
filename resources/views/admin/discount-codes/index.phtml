@@ -1,0 +1,125 @@
+<?php
+/**
+ * @var array $rows  decorated stdClass[]
+ * @var int $total, $page, $perPage, $pageCount
+ * @var array $counts  ['total','active','used','expired','revoked']
+ * @var string $status, $search
+ * @var array $statusOptions
+ * @var callable $t
+ * @var string $baseUrl, $csrfToken
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($t('admin_codes_title')) ?></h1>
+        <p class="ls-page-subtitle"><?= htmlspecialchars($t('admin_codes_subtitle')) ?></p>
+    </div>
+</div>
+
+<div class="ls-grid ls-grid-4" style="margin-bottom:24px;">
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('admin_codes_card_total')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $counts['total']) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('admin_codes_card_active')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $counts['active']) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('admin_codes_card_used')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $counts['used']) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label"><?= htmlspecialchars($t('admin_codes_card_expired')) ?></div>
+        <div class="ls-card-value"><?= number_format((int) $counts['expired']) ?></div>
+    </div>
+</div>
+
+<form method="get" action="addonmodules.php" class="ls-search-bar">
+    <input type="hidden" name="module" value="loyaltySystem">
+    <input type="hidden" name="action" value="discount-codes">
+    <input type="search" name="q" value="<?= htmlspecialchars($search) ?>"
+           placeholder="<?= htmlspecialchars($t('admin_codes_filter_search')) ?>"
+           class="ls-input">
+    <select name="status" class="ls-input ls-select" style="max-width:200px;">
+        <option value=""><?= htmlspecialchars($t('admin_codes_filter_all')) ?></option>
+        <?php foreach ($statusOptions as $val => $label): ?>
+            <option value="<?= htmlspecialchars($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
+                <?= htmlspecialchars($label) ?>
+            </option>
+        <?php endforeach; ?>
+    </select>
+    <button type="submit" class="ls-btn ls-btn-primary"><?= htmlspecialchars($t('admin_codes_btn_search')) ?></button>
+    <?php if ($search !== '' || $status !== ''): ?>
+        <a href="<?= htmlspecialchars($baseUrl . '&action=discount-codes') ?>" class="ls-btn ls-btn-secondary">
+            <?= htmlspecialchars($t('admin_codes_btn_clear')) ?>
+        </a>
+    <?php endif; ?>
+</form>
+
+<div class="ls-panel">
+    <?php if (empty($rows)): ?>
+        <div class="ls-panel-body"><p class="ls-empty"><?= htmlspecialchars($t('admin_codes_empty')) ?></p></div>
+    <?php else: ?>
+        <table class="ls-table">
+            <thead>
+                <tr>
+                    <th><?= htmlspecialchars($t('admin_codes_col_id')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_code')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_client')) ?></th>
+                    <th class="ls-right"><?= htmlspecialchars($t('admin_codes_col_amount')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_status')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_created')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_expires')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_used_at')) ?></th>
+                    <th><?= htmlspecialchars($t('admin_codes_col_promotion')) ?></th>
+                    <th><?= htmlspecialchars($t('common_actions')) ?></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($rows as $r): ?>
+                <tr>
+                    <td class="ls-mono">#<?= (int) $r->id ?></td>
+                    <td><code class="ls-mono"><?= htmlspecialchars($r->code) ?></code></td>
+                    <td>
+                        <strong><?= htmlspecialchars($r->client_label) ?></strong>
+                        <div class="ls-mono ls-muted">#<?= (int) $r->client_id ?></div>
+                    </td>
+                    <td class="ls-right ls-mono"><?= htmlspecialchars($r->amount_formatted) ?></td>
+                    <td><span class="ls-badge ls-badge-<?= htmlspecialchars($r->status_class) ?>"><?= htmlspecialchars($r->status_label) ?></span></td>
+                    <td class="ls-mono ls-nowrap" style="font-size:11px;"><?= htmlspecialchars($r->created_at) ?></td>
+                    <td class="ls-mono ls-nowrap" style="font-size:11px;"><?= htmlspecialchars($r->valid_until) ?></td>
+                    <td class="ls-mono ls-nowrap" style="font-size:11px;"><?= htmlspecialchars($r->used_at ?: '—') ?></td>
+                    <td class="ls-mono">#<?= (int) $r->promotion_id ?></td>
+                    <td>
+                        <?php if ($r->can_revoke): ?>
+                            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=discount-codes&do=revoke&id=' . (int) $r->id) ?>"
+                                  onsubmit="return confirm('<?= htmlspecialchars($t('admin_codes_revoke_confirm', ['code' => $r->code]), ENT_QUOTES) ?>');">
+                                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="ls-btn ls-btn-secondary ls-btn-sm">
+                                    <?= htmlspecialchars($t('admin_codes_action_revoke')) ?>
+                                </button>
+                            </form>
+                        <?php else: ?>
+                            <span class="ls-muted">—</span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</div>
+
+<?php if ($pageCount > 1): ?>
+    <?php $linkBase = $baseUrl . '&action=discount-codes&status=' . urlencode($status) . '&q=' . urlencode($search) . '&page='; ?>
+    <div class="ls-pagination">
+        <?php if ($page > 1): ?>
+            <a href="<?= htmlspecialchars($linkBase . ($page - 1)) ?>" class="ls-btn ls-btn-secondary ls-btn-sm"><?= htmlspecialchars($t('common_prev')) ?></a>
+        <?php endif; ?>
+        <span class="ls-muted"><?= htmlspecialchars($t('common_page_x_of_y', ['page' => $page, 'pages' => $pageCount])) ?></span>
+        <?php if ($page < $pageCount): ?>
+            <a href="<?= htmlspecialchars($linkBase . ($page + 1)) ?>" class="ls-btn ls-btn-secondary ls-btn-sm"><?= htmlspecialchars($t('common_next')) ?></a>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>

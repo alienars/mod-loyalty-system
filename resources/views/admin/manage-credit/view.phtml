@@ -1,0 +1,356 @@
+<?php
+/**
+ * @var object $client
+ * @var float  $balance
+ * @var array  $buckets
+ * @var array  $transactions
+ * @var int    $totalTransactions, $page, $perPage, $pageCount
+ * @var string $tab, $typeFilter, $baseSymbol
+ * @var int    $defaultLifetimeDays
+ */
+$displayName = trim(($client->firstname ?? '') . ' ' . ($client->lastname ?? ''));
+if ($displayName === '') { $displayName = $client->companyname ?: ('Client #' . $client->id); }
+
+$typeLabel = [
+    'earn' => ['Earn', 'green'],
+    'manual_credit' => ['Manual Credit', 'green'],
+    'refund' => ['Refund', 'green'],
+    'consume' => ['Consume', 'amber'],
+    'manual_debit' => ['Manual Debit', 'amber'],
+    'expire' => ['Expire', 'red'],
+];
+
+$expirySummary = function ($expiresAt) {
+    if ($expiresAt === null) { return ['—', 'never']; }
+    $secs = strtotime($expiresAt) - time();
+    if ($secs < 0) { return [$expiresAt, 'expired']; }
+    $days = (int) floor($secs / 86400);
+    return [$expiresAt, $days . 'd left'];
+};
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title"><?= htmlspecialchars($displayName) ?></h1>
+        <p class="ls-page-subtitle">
+            <a href="clientssummary.php?userid=<?= (int) $client->id ?>" target="_blank"
+               title="Open Client Summary in WHMCS" class="ls-mono">#<?= (int) $client->id ?></a> ·
+            <?= htmlspecialchars($client->email ?: '—') ?>
+            <?php if ($client->tier): ?>
+                · <span class="ls-tier-name" style="display:inline-flex;">
+                    <?php if ($client->tier->tier_color): ?>
+                        <span class="ls-color-dot" style="background:<?= htmlspecialchars($client->tier->tier_color) ?>"></span>
+                    <?php endif; ?>
+                    <?= htmlspecialchars($client->tier->tier_name ?: 'Unassigned') ?>
+                </span>
+            <?php endif; ?>
+        </p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit') ?>" class="ls-btn ls-btn-secondary">← Back to clients</a>
+</div>
+
+<style>
+/* Convert Button CTA */
+.ls-btn-convert {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #e0e7ff; color: #4338ca; border: none;
+    padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 600;
+    cursor: pointer; transition: all 0.2s ease;
+}
+.ls-btn-convert:hover {
+    background: #c7d2fe; color: #3730a3; transform: translateY(-1px);
+}
+.ls-btn-convert svg { width: 14px; height: 14px; }
+
+.ls-convert-input-wrap {
+    position: relative; margin-top: 8px;
+}
+.ls-convert-input-wrap .currency-symbol {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    color: #64748b; font-weight: 600; font-size: 1.1rem;
+}
+.ls-convert-input {
+    width: 100%; padding: 12px 14px 12px 32px; border-radius: 8px; border: 1px solid #cbd5e1;
+    font-size: 1.1rem; font-weight: 600; color: #0f172a; transition: all 0.2s ease;
+    background: #f8fafc;
+}
+.ls-convert-input:focus {
+    outline: none; border-color: #6366f1; background: #fff; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+.ls-wallet-balance-box {
+    background: #f1f5f9; border-radius: 8px; padding: 16px; margin-bottom: 24px;
+    display: flex; justify-content: space-between; align-items: center; border: 1px solid #e2e8f0;
+}
+.ls-wallet-balance-label { font-size: 0.85rem; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.ls-wallet-balance-value { font-size: 1.25rem; color: #0f172a; font-weight: 700; }
+</style>
+
+<div class="ls-grid ls-grid-3" style="margin-bottom:24px;">
+    <div class="ls-card">
+        <div class="ls-card-label">Available Balance</div>
+        <div class="ls-card-value"><?= number_format($balance, 2) ?></div>
+        <div class="ls-card-hint"><?= htmlspecialchars($baseSymbol) ?></div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label">WHMCS Wallet Balance</div>
+        <div class="ls-card-value"><?= number_format($client->native_credit ?? 0, 2) ?></div>
+        <div class="ls-card-hint" style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+            <span>Native Credit</span>
+            <button type="button" onclick="jQuery('#lsConvertModal').modal('show');" class="ls-btn-convert" title="Convert WHMCS Wallet">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                Convert
+            </button>
+        </div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label">Active Buckets</div>
+        <div class="ls-card-value"><?= number_format(count($buckets)) ?></div>
+        <div class="ls-card-hint">unexpired with remainder &gt; 0</div>
+    </div>
+    <div class="ls-card">
+        <div class="ls-card-label">Total Transactions</div>
+        <div class="ls-card-value"><?= number_format($totalTransactions) ?></div>
+        <div class="ls-card-hint">across all time</div>
+    </div>
+</div>
+
+<!-- Quick actions: grant + debit -->
+<div class="ls-grid ls-grid-2" style="margin-bottom:24px;">
+    <div class="ls-panel">
+        <div class="ls-panel-header"><h2 class="ls-panel-title">Grant Credit</h2></div>
+        <div class="ls-panel-body">
+            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=grant&id=' . (int) $client->id) ?>">
+                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                <div class="ls-field">
+                    <label class="ls-field-label">Amount (<?= htmlspecialchars($baseSymbol) ?>)</label>
+                    <input type="number" name="amount" class="ls-input" step="0.01" min="0.01" required style="max-width:240px;">
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Expiry</label>
+                    <div class="ls-radio-group">
+                        <label class="ls-radio">
+                            <input type="radio" name="expiry_policy" value="default" checked>
+                            Default lifetime (<?= (int) $defaultLifetimeDays ?> days)
+                        </label>
+                        <label class="ls-radio">
+                            <input type="radio" name="expiry_policy" value="custom">
+                            Custom date
+                            <input type="date" name="expiry_date" class="ls-input ls-input-inline" style="margin-left:6px;">
+                        </label>
+                        <label class="ls-radio">
+                            <input type="radio" name="expiry_policy" value="never">
+                            Never expires
+                        </label>
+                    </div>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Description (optional)</label>
+                    <input type="text" name="description" class="ls-input" maxlength="255" placeholder="e.g. Apology credit for ticket #1234">
+                </div>
+                <div class="ls-form-actions">
+                    <button type="submit" class="ls-btn ls-btn-primary">Grant Credit</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="ls-panel">
+        <div class="ls-panel-header"><h2 class="ls-panel-title">Manual Debit</h2></div>
+        <div class="ls-panel-body">
+            <p class="ls-field-help" style="margin-bottom:16px;">
+                Removes credit FIFO-style from the client's available buckets. Blocked if balance is insufficient.
+            </p>
+            <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=debit&id=' . (int) $client->id) ?>"
+                  onsubmit="return confirm('Debit this amount from the client?');">
+                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                <div class="ls-field">
+                    <label class="ls-field-label">Amount (<?= htmlspecialchars($baseSymbol) ?>)</label>
+                    <input type="number" name="amount" class="ls-input" step="0.01" min="0.01" max="<?= htmlspecialchars((string) $balance) ?>" required style="max-width:240px;">
+                    <div class="ls-field-help">Maximum: <?= number_format($balance, 2) ?></div>
+                </div>
+                <div class="ls-field">
+                    <label class="ls-field-label">Description (required)</label>
+                    <input type="text" name="description" class="ls-input" maxlength="255" required placeholder="e.g. Correcting wrong grant from yesterday">
+                </div>
+                <div class="ls-form-actions">
+                    <button type="submit" class="ls-btn ls-btn-primary" <?= $balance <= 0 ? 'disabled' : '' ?>>Debit</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Tabs: buckets / transactions -->
+<div class="ls-tabs">
+    <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=view&id=' . (int) $client->id . '&tab=buckets') ?>"
+       class="ls-tab<?= $tab === 'buckets' ? ' is-active' : '' ?>">Active Buckets (<?= count($buckets) ?>)</a>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=view&id=' . (int) $client->id . '&tab=transactions') ?>"
+       class="ls-tab<?= $tab === 'transactions' ? ' is-active' : '' ?>">All Transactions (<?= $totalTransactions ?>)</a>
+</div>
+
+<?php if ($tab === 'buckets'): ?>
+    <div class="ls-panel">
+        <?php if (empty($buckets)): ?>
+            <div class="ls-panel-body"><p class="ls-empty">No active buckets. The client has no spendable credit right now.</p></div>
+        <?php else: ?>
+            <table class="ls-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Type</th>
+                        <th class="ls-right">Original</th>
+                        <th class="ls-right">Remaining</th>
+                        <th>Expires</th>
+                        <th>Source</th>
+                        <th>Description</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($buckets as $b):
+                    [$expDate, $expState] = $expirySummary($b->expires_at);
+                    [$tLabel, $tColor] = $typeLabel[$b->type] ?? [$b->type, 'amber'];
+                ?>
+                    <tr>
+                        <td class="ls-mono">#<?= (int) $b->id ?></td>
+                        <td><span class="ls-badge ls-badge-<?= $tColor ?>"><?= htmlspecialchars($tLabel) ?></span></td>
+                        <td class="ls-right ls-mono"><?= number_format((float) $b->amount, 2) ?></td>
+                        <td class="ls-right ls-mono"><strong><?= number_format((float) $b->remaining_amount, 2) ?></strong></td>
+                        <td>
+                            <span class="ls-mono"><?= htmlspecialchars($expDate) ?></span>
+                            <span class="ls-muted">· <?= htmlspecialchars($expState) ?></span>
+                        </td>
+                        <td class="ls-muted"><?= htmlspecialchars($b->source_type) ?><?php if ($b->source_id) echo ' #' . (int) $b->source_id; ?></td>
+                        <td class="ls-muted ls-truncate"><?= htmlspecialchars($b->description ?: '') ?></td>
+                        <td>
+                            <div class="ls-actions">
+                                <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=tx&id=' . (int) $client->id . '&tx=' . (int) $b->id) ?>"
+                                   class="ls-btn-icon" title="View detail">→</a>
+                                <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=expire-bucket&id=' . (int) $client->id . '&tx=' . (int) $b->id) ?>"
+                                      onsubmit="return confirm('Force-expire bucket #<?= (int) $b->id ?>? Remaining <?= number_format((float) $b->remaining_amount, 2) ?> will be removed.');">
+                                    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                    <button type="submit" class="ls-btn-icon ls-btn-icon-danger" title="Force-expire">⊘</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </div>
+<?php else: /* transactions */ ?>
+    <form method="get" action="addonmodules.php" class="ls-filter-bar">
+        <input type="hidden" name="module" value="loyaltySystem">
+        <input type="hidden" name="action" value="manage-credit">
+        <input type="hidden" name="do" value="view">
+        <input type="hidden" name="id" value="<?= (int) $client->id ?>">
+        <input type="hidden" name="tab" value="transactions">
+        <label class="ls-field-label">Filter by type</label>
+        <select name="type_filter" class="ls-input ls-select" onchange="this.form.submit()" style="max-width:200px;">
+            <option value="">All types</option>
+            <?php foreach ($typeLabel as $key => $info): ?>
+                <option value="<?= htmlspecialchars($key) ?>" <?= $typeFilter === $key ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($info[0]) ?>
+                </option>
+            <?php endforeach; ?>
+        </select>
+    </form>
+
+    <div class="ls-panel">
+        <?php if (empty($transactions)): ?>
+            <div class="ls-panel-body"><p class="ls-empty">No transactions match.</p></div>
+        <?php else: ?>
+            <table class="ls-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>When</th>
+                        <th>Type</th>
+                        <th class="ls-right">Amount</th>
+                        <th>Source</th>
+                        <th>Description</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($transactions as $t):
+                    [$tLabel, $tColor] = $typeLabel[$t->type] ?? [$t->type, 'amber'];
+                    $isSpend = in_array($t->type, ['consume', 'manual_debit'], true);
+                ?>
+                    <tr>
+                        <td class="ls-mono">#<?= (int) $t->id ?></td>
+                        <td class="ls-mono ls-nowrap"><?= htmlspecialchars($t->created_at) ?></td>
+                        <td><span class="ls-badge ls-badge-<?= $tColor ?>"><?= htmlspecialchars($tLabel) ?></span></td>
+                        <td class="ls-right ls-mono">
+                            <strong style="<?= ((float) $t->amount) > 0 ? 'color:var(--ls-success-text);' : 'color:var(--ls-danger-text);' ?>">
+                                <?= ((float) $t->amount) > 0 ? '+' : '' ?><?= number_format((float) $t->amount, 2) ?>
+                            </strong>
+                        </td>
+                        <td class="ls-muted ls-nowrap"><?= htmlspecialchars($t->source_type) ?><?php if ($t->source_id) echo ' #' . (int) $t->source_id; ?></td>
+                        <td class="ls-muted ls-truncate"><?= htmlspecialchars($t->description ?: '') ?></td>
+                        <td>
+                            <a href="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=tx&id=' . (int) $client->id . '&tx=' . (int) $t->id) ?>"
+                               class="ls-btn ls-btn-secondary ls-btn-sm">Detail</a>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </div>
+
+    <?php if ($pageCount > 1): ?>
+        <?php $linkBase = $baseUrl . '&action=manage-credit&do=view&id=' . (int) $client->id . '&tab=transactions&type_filter=' . urlencode((string) $typeFilter) . '&page='; ?>
+        <div class="ls-pagination">
+            <?php if ($page > 1): ?>
+                <a href="<?= htmlspecialchars($linkBase . ($page - 1)) ?>" class="ls-btn ls-btn-secondary ls-btn-sm">← Prev</a>
+            <?php endif; ?>
+            <span class="ls-muted">Page <?= $page ?> of <?= $pageCount ?></span>
+            <?php if ($page < $pageCount): ?>
+                <a href="<?= htmlspecialchars($linkBase . ($page + 1)) ?>" class="ls-btn ls-btn-secondary ls-btn-sm">Next →</a>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+<?php endif; ?>
+
+<!-- CONVERT NATIVE CREDIT MODAL -->
+<div id="lsConvertModal" class="modal fade" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content ls-modal-convert-content" style="border-radius: 12px; overflow: hidden;">
+            <div class="modal-header" style="display:flex; justify-content:start; align-items:center; border-bottom: none; padding-bottom: 0; padding-top: 24px; padding-left: 24px; padding-right: 24px;">
+                <h3 class="modal-title" style="margin:0; font-size:1.25rem; font-weight:600; color:#0f172a;">Convert Wallet Balance</h3>
+            </div>
+            
+            <div class="modal-body" style="padding: 24px;">
+                <form method="post" action="<?= htmlspecialchars($baseUrl . '&action=manage-credit&do=convertNativeCredit') ?>">
+                <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+                <input type="hidden" name="id" value="<?= (int) $client->id ?>">
+                
+                <div class="ls-wallet-balance-box">
+                    <div>
+                        <div class="ls-wallet-balance-label">Available Wallet</div>
+                        <div style="font-size: 0.8rem; color: #94a3b8; margin-top:2px;">WHMCS Native Credit</div>
+                    </div>
+                    <div class="ls-wallet-balance-value"><?= number_format($client->native_credit ?? 0, 2) ?> <?= htmlspecialchars($baseSymbol) ?></div>
+                </div>
+
+                <div style="margin-bottom: 24px;">
+                    <label style="display:block; font-weight:600; color:#334155; margin-bottom:8px;">Amount to Convert</label>
+                    <div class="ls-convert-input-wrap">
+                        <span class="currency-symbol"><?= htmlspecialchars($baseSymbol) ?></span>
+                        <input type="number" step="0.01" min="0.01" max="<?= htmlspecialchars(number_format($client->native_credit ?? 0, 2, '.', '')) ?>" name="amount" class="ls-convert-input" required placeholder="0.00" value="<?= htmlspecialchars(number_format($client->native_credit ?? 0, 2, '.', '')) ?>">
+                    </div>
+                    <div style="font-size: 0.8rem; color: #64748b; margin-top:8px;">This will deduct from WHMCS and add to Loyalty System.</div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:30px; padding-top:20px; border-top:1px solid #e2e8f0;">
+                    <button type="button" class="ls-btn ls-btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="ls-btn ls-btn-primary" style="background:#4f46e5; border-color:#4338ca;">Confirm Conversion</button>
+                </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+

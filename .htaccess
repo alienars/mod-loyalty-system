@@ -1,0 +1,21 @@
+# Loyalty System — defense-in-depth for the standalone cron dispatcher.
+#
+# cron.php already refuses any non-CLI invocation in PHP (PHP_SAPI check),
+# so this is a belt-and-braces web-server block: even a misconfigured
+# host can never serve the dispatcher over HTTP. Only cron.php is denied —
+# module assets (e.g. assets/tier-icons/*) remain publicly served.
+
+# Apache 2.4+
+<IfModule mod_authz_core.c>
+    <Files "cron.php">
+        Require all denied
+    </Files>
+</IfModule>
+
+# Apache 2.2
+<IfModule !mod_authz_core.c>
+    <Files "cron.php">
+        Order allow,deny
+        Deny from all
+    </Files>
+</IfModule>

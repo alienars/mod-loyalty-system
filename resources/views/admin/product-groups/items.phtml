@@ -1,0 +1,261 @@
+<?php
+/**
+ * @var object $group
+ * @var array  $catalog   ['product' => [...], 'addon' => [...], 'domain_tld' => [...]]
+ * @var array  $selected  ['product' => [id=>true, ...], ...]
+ */
+?>
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Items — <?= htmlspecialchars($group->name) ?></h1>
+        <p class="ls-page-subtitle">Pick the WHMCS products, addons, and TLDs that belong to this loyalty group.</p>
+    </div>
+    <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups') ?>" class="ls-btn ls-btn-secondary">← Back</a>
+</div>
+
+<form method="post" action="<?= htmlspecialchars($baseUrl . '&action=product-groups&do=items&id=' . (int) $group->id) ?>" class="ls-form" id="items-form">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+
+    <div class="ls-items-toolbar">
+        <input type="search" id="items-filter" class="ls-input" placeholder="Filter by name…" style="max-width:320px;">
+        <div class="ls-items-counts">
+            <span><strong id="count-product">0</strong> products</span>
+            <span><strong id="count-addon">0</strong> addons</span>
+            <span><strong id="count-domain_tld">0</strong> TLDs</span>
+        </div>
+    </div>
+
+    <div class="ls-grid ls-grid-3">
+        <!-- Products -->
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Products</h2>
+                <a href="#" class="ls-link-action" data-toggle-all="product">toggle all</a>
+            </div>
+            <div class="ls-item-list" data-group="product">
+                <?php if (empty($catalog['product'])): ?>
+                    <p class="ls-empty">No products in WHMCS.</p>
+                <?php else: ?>
+                    <?php /* Phase 10.5 — Each WHMCS product-group header carries a
+                       tri-state "select all in this WHMCS group" checkbox. JS at
+                       the bottom of this file handles the bulk toggle + keeps
+                       the header in sync (checked/unchecked/indeterminate). */ ?>
+                    <?php $currentGroup = null; $groupSlugIdx = 0; ?>
+                    <?php foreach ($catalog['product'] as $p): ?>
+                        <?php if ($p->group_name !== $currentGroup):
+                            $currentGroup = $p->group_name;
+                            $groupSlugIdx++;
+                            $groupSlug = 'whmcs-grp-' . $groupSlugIdx;
+                        ?>
+                            <label class="ls-item-group-header ls-item-group-toggle" data-group-toggle="<?= htmlspecialchars($groupSlug) ?>">
+                                <input type="checkbox" class="ls-group-toggle-cb">
+                                <span class="ls-item-group-name"><?= htmlspecialchars($currentGroup ?: 'Ungrouped') ?></span>
+                                <span class="ls-item-group-count" data-group-count="<?= htmlspecialchars($groupSlug) ?>"></span>
+                            </label>
+                        <?php endif; ?>
+                        <label class="ls-item-row"
+                               data-name="<?= htmlspecialchars(mb_strtolower($p->name)) ?>"
+                               data-group-name="<?= htmlspecialchars(mb_strtolower($currentGroup ?: '')) ?>"
+                               data-whmcs-group="<?= htmlspecialchars($groupSlug) ?>">
+                            <input type="checkbox" name="item_product[]" value="<?= (int) $p->id ?>"
+                                <?= isset($selected['product'][(int) $p->id]) ? 'checked' : '' ?>>
+                            <span class="ls-item-label"><?= htmlspecialchars($p->name) ?></span>
+                            <span class="ls-item-id">#<?= (int) $p->id ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- Addons -->
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Addons</h2>
+                <a href="#" class="ls-link-action" data-toggle-all="addon">toggle all</a>
+            </div>
+            <div class="ls-item-list" data-group="addon">
+                <?php if (empty($catalog['addon'])): ?>
+                    <p class="ls-empty">No addons in WHMCS.</p>
+                <?php else: ?>
+                    <?php foreach ($catalog['addon'] as $a): ?>
+                        <label class="ls-item-row" data-name="<?= htmlspecialchars(mb_strtolower($a->name)) ?>">
+                            <input type="checkbox" name="item_addon[]" value="<?= (int) $a->id ?>"
+                                <?= isset($selected['addon'][(int) $a->id]) ? 'checked' : '' ?>>
+                            <span class="ls-item-label"><?= htmlspecialchars($a->name) ?></span>
+                            <span class="ls-item-id">#<?= (int) $a->id ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- TLDs -->
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Domain TLDs</h2>
+                <a href="#" class="ls-link-action" data-toggle-all="domain_tld">toggle all</a>
+            </div>
+            <div class="ls-item-list" data-group="domain_tld">
+                <?php if (empty($catalog['domain_tld'])): ?>
+                    <p class="ls-empty">No TLDs in WHMCS.</p>
+                <?php else: ?>
+                    <?php foreach ($catalog['domain_tld'] as $t): ?>
+                        <label class="ls-item-row" data-name="<?= htmlspecialchars(mb_strtolower($t->extension)) ?>">
+                            <input type="checkbox" name="item_domain_tld[]" value="<?= (int) $t->id ?>"
+                                <?= isset($selected['domain_tld'][(int) $t->id]) ? 'checked' : '' ?>>
+                            <span class="ls-item-label ls-mono"><?= htmlspecialchars($t->extension) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+    <div class="ls-form-actions">
+        <a href="<?= htmlspecialchars($baseUrl . '&action=product-groups') ?>" class="ls-btn ls-btn-secondary">Cancel</a>
+        <button type="submit" class="ls-btn ls-btn-primary">Save Items</button>
+    </div>
+</form>
+
+<script>
+(function () {
+    var form = document.getElementById('items-form');
+    if (!form) return;
+
+    function refreshCounts() {
+        ['product', 'addon', 'domain_tld'].forEach(function (g) {
+            var checked = form.querySelectorAll('.ls-item-list[data-group="' + g + '"] input[type=checkbox]:checked').length;
+            var el = document.getElementById('count-' + g);
+            if (el) el.textContent = checked;
+        });
+    }
+
+    form.addEventListener('change', function (e) {
+        if (e.target && e.target.type === 'checkbox') refreshCounts();
+    });
+
+    var filter = document.getElementById('items-filter');
+    if (filter) {
+        filter.addEventListener('input', function () {
+            var q = filter.value.trim().toLowerCase();
+            form.querySelectorAll('.ls-item-row').forEach(function (row) {
+                var name = row.getAttribute('data-name') || '';
+                var groupName = row.getAttribute('data-group-name') || '';
+                row.style.display = (q === '' || name.indexOf(q) !== -1 || groupName.indexOf(q) !== -1) ? '' : 'none';
+            });
+            // Show group header only when query is empty OR its group name matches OR it has visible children.
+            form.querySelectorAll('.ls-item-group-header').forEach(function (h) {
+                if (q === '') {
+                    h.style.display = '';
+                    return;
+                }
+                var slug = h.getAttribute('data-group-toggle') || '';
+                var groupNameEl = h.querySelector('.ls-item-group-name');
+                var groupName = groupNameEl ? groupNameEl.textContent.trim().toLowerCase() : '';
+                var hasVisible = form.querySelectorAll('.ls-item-row[data-whmcs-group="' + slug + '"]:not([style*="none"])').length > 0;
+                h.style.display = (groupName.indexOf(q) !== -1 || hasVisible) ? '' : 'none';
+            });
+        });
+    }
+
+    form.querySelectorAll('[data-toggle-all]').forEach(function (link) {
+        link.addEventListener('click', function (e) {
+            e.preventDefault();
+            var group = link.getAttribute('data-toggle-all');
+            var boxes = form.querySelectorAll('.ls-item-list[data-group="' + group + '"] .ls-item-row');
+            // Only toggle visible rows
+            var visible = Array.prototype.filter.call(boxes, function (row) { return row.style.display !== 'none'; });
+            var allChecked = visible.every(function (row) { return row.querySelector('input[type=checkbox]').checked; });
+            visible.forEach(function (row) {
+                row.querySelector('input[type=checkbox]').checked = !allChecked;
+            });
+            refreshCounts();
+        });
+    });
+
+    /* ─── Phase 10.5 — WHMCS-group bulk selection ───────────────────
+       Each .ls-item-group-toggle is the clickable header for one WHMCS
+       product group. Its child .ls-group-toggle-cb is the tri-state
+       checkbox. Two-way binding:
+         • Header click → toggle every product checkbox in this group
+           (respecting the filter — invisible rows are NOT toggled).
+         • Individual product change → recompute the header state
+           (checked when all visible children are checked; indeterminate
+           when some are; unchecked when none are). */
+    function rowsForGroup(groupSlug) {
+        return Array.prototype.filter.call(
+            form.querySelectorAll('.ls-item-row[data-whmcs-group="' + groupSlug + '"]'),
+            function (r) { return r.style.display !== 'none'; }
+        );
+    }
+
+    function syncGroupHeader(groupSlug) {
+        var rows = rowsForGroup(groupSlug);
+        var header = form.querySelector('.ls-item-group-toggle[data-group-toggle="' + groupSlug + '"]');
+        if (!header) { return; }
+        var headerCb = header.querySelector('.ls-group-toggle-cb');
+        var countEl = form.querySelector('[data-group-count="' + groupSlug + '"]');
+        if (rows.length === 0) {
+            // All children filtered out — neutralise the header.
+            headerCb.checked = false;
+            headerCb.indeterminate = false;
+            if (countEl) { countEl.textContent = ''; }
+            return;
+        }
+        var checked = rows.filter(function (r) { return r.querySelector('input[type=checkbox]').checked; }).length;
+        if (checked === 0) {
+            headerCb.checked = false;
+            headerCb.indeterminate = false;
+        } else if (checked === rows.length) {
+            headerCb.checked = true;
+            headerCb.indeterminate = false;
+        } else {
+            headerCb.checked = false;
+            headerCb.indeterminate = true; // mixed state
+        }
+        if (countEl) {
+            countEl.textContent = checked + ' / ' + rows.length;
+        }
+    }
+
+    function syncAllGroupHeaders() {
+        form.querySelectorAll('.ls-item-group-toggle').forEach(function (h) {
+            syncGroupHeader(h.getAttribute('data-group-toggle'));
+        });
+    }
+
+    // Header click → bulk toggle.
+    form.querySelectorAll('.ls-item-group-toggle').forEach(function (header) {
+        var headerCb = header.querySelector('.ls-group-toggle-cb');
+        headerCb.addEventListener('change', function () {
+            var groupSlug = header.getAttribute('data-group-toggle');
+            var rows = rowsForGroup(groupSlug);
+            // The header is now in the post-click state. We propagate it
+            // down to every visible child of this group.
+            var newState = headerCb.checked;
+            rows.forEach(function (r) {
+                r.querySelector('input[type=checkbox]').checked = newState;
+            });
+            headerCb.indeterminate = false;
+            refreshCounts();
+        });
+    });
+
+    // Individual product change → re-sync ITS header only (cheap).
+    form.querySelectorAll('.ls-item-row[data-whmcs-group] input[type=checkbox]').forEach(function (cb) {
+        cb.addEventListener('change', function () {
+            var row = cb.closest('.ls-item-row');
+            if (!row) { return; }
+            syncGroupHeader(row.getAttribute('data-whmcs-group'));
+        });
+    });
+
+    // Filter typing changes visibility → re-sync all headers.
+    if (filter) {
+        filter.addEventListener('input', syncAllGroupHeaders);
+    }
+
+    syncAllGroupHeaders();
+    refreshCounts();
+})();
+</script>

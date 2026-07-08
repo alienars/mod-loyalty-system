@@ -1,0 +1,15 @@
+# Runtime artefacts
+storage/logs/*.log
+storage/smarty/
+storage/cache/
+
+# Composer
+/vendor/
+composer.lock
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

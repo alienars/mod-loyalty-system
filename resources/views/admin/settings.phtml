@@ -1,0 +1,1444 @@
+<?php
+/** @var array $values */
+/** @var string $tab */
+/** @var array $tabs */
+use LoyaltySystem\Config\ConfigKeys;
+
+/** Inline field renderer — kept here so templates stay self-contained. */
+$field = function ($type, $key, $label, $help = '', array $opts = []) use ($values) {
+    $val = isset($values[$key]) ? $values[$key] : '';
+    $id = 'fld-' . str_replace('_', '-', $key);
+    $tooltip = isset($opts['tooltip']) ? (string) $opts['tooltip'] : '';
+    ?>
+    <div class="ls-field">
+        <label for="<?= htmlspecialchars($id) ?>" class="ls-field-label">
+            <?= htmlspecialchars($label) ?>
+            <?php if ($tooltip !== ''): ?>
+                <span class="ls-info-icon" aria-label="<?= htmlspecialchars($tooltip) ?>">
+                    <span class="ls-info-icon-trigger">ℹ</span>
+                    <span class="ls-info-icon-popup" role="tooltip"><?= htmlspecialchars($tooltip) ?></span>
+                </span>
+            <?php endif; ?>
+        </label>
+        <?php if ($type === 'checkbox'): ?>
+            <label class="ls-switch">
+                <input type="checkbox" id="<?= htmlspecialchars($id) ?>" name="<?= htmlspecialchars($key) ?>"
+                       value="1" <?= ((string) $val === '1') ? 'checked' : '' ?>>
+                <span class="ls-switch-slider"></span>
+            </label>
+        <?php elseif ($type === 'textarea'): ?>
+            <textarea id="<?= htmlspecialchars($id) ?>" name="<?= htmlspecialchars($key) ?>"
+                      class="ls-input ls-textarea" rows="<?= isset($opts['rows']) ? (int) $opts['rows'] : 3 ?>"
+                      placeholder="<?= htmlspecialchars($opts['placeholder'] ?? '') ?>"><?= htmlspecialchars($val) ?></textarea>
+        <?php elseif ($type === 'select'): ?>
+            <select id="<?= htmlspecialchars($id) ?>" name="<?= htmlspecialchars($key) ?>" class="ls-input ls-select">
+                <?php foreach ($opts['options'] as $optVal => $optLabel): ?>
+                    <option value="<?= htmlspecialchars($optVal) ?>" <?= ((string) $val === (string) $optVal) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($optLabel) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        <?php else: ?>
+            <input type="<?= htmlspecialchars($type) ?>" id="<?= htmlspecialchars($id) ?>"
+                   name="<?= htmlspecialchars($key) ?>" value="<?= htmlspecialchars($val) ?>"
+                   class="ls-input"
+                   placeholder="<?= htmlspecialchars($opts['placeholder'] ?? '') ?>"
+                   <?= isset($opts['step']) ? 'step="' . htmlspecialchars($opts['step']) . '"' : '' ?>
+                   <?= isset($opts['min']) ? 'min="' . htmlspecialchars($opts['min']) . '"' : '' ?>>
+        <?php endif; ?>
+        <?php if ($help !== ''): ?>
+            <div class="ls-field-help"><?= $help /* trusted — controller-supplied */ ?></div>
+        <?php endif; ?>
+    </div>
+    <?php
+};
+?>
+<style>
+/* ── Info icon tooltip (used in Cron Jobs → Job Intervals) ───────────── */
+.ls-field-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.ls-info-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+.ls-info-icon-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #e2e8f0;
+    color: #64748b;
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 700;
+    line-height: 1;
+    cursor: default;
+    user-select: none;
+    transition: background 120ms ease, color 120ms ease;
+}
+.ls-info-icon:hover .ls-info-icon-trigger {
+    background: #3b82f6;
+    color: #fff;
+}
+.ls-info-icon-popup {
+    display: none;
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    width: 280px;
+    padding: 10px 12px;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.6;
+    border-radius: 7px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+    pointer-events: none;
+    z-index: 999;
+    white-space: normal;
+    text-align: left;
+}
+/* Arrow */
+.ls-info-icon-popup::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 6px solid transparent;
+    border-top-color: #1e293b;
+}
+.ls-info-icon:hover .ls-info-icon-popup,
+.ls-info-icon:focus-within .ls-info-icon-popup {
+    display: block;
+}
+</style>
+
+<div class="ls-page-header">
+    <div>
+        <h1 class="ls-page-title">Settings</h1>
+        <p class="ls-page-subtitle">Configure how the loyalty program behaves system-wide.</p>
+    </div>
+</div>
+
+<div class="ls-tabs">
+    <?php foreach ($tabs as $key => $label): ?>
+        <a href="<?= htmlspecialchars($baseUrl . '&action=settings&tab=' . $key) ?>"
+           class="ls-tab<?= $tab === $key ? ' is-active' : '' ?>">
+            <?= htmlspecialchars($label) ?>
+        </a>
+    <?php endforeach; ?>
+</div>
+
+<form method="post" action="<?= htmlspecialchars($baseUrl . '&action=settings&tab=' . $tab) ?>" class="ls-form">
+    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken) ?>">
+    <input type="hidden" name="tab" value="<?= htmlspecialchars($tab) ?>">
+
+    <?php if ($tab === 'rollout'):
+        /** @var array $rolloutScopeSummary */
+        /** @var string $rolloutMode */
+        /** @var string $rolloutClientIdsCsv */
+        /** @var array $clientGroupCatalog */
+        /** @var int[] $rolloutSelectedGroupIds */
+
+        $mode = $rolloutMode;
+        $modeLabels = [
+            'disabled'         => $t('settings_rollout_mode_disabled'),
+            'specific_clients' => $t('settings_rollout_mode_specific'),
+            'client_groups'    => $t('settings_rollout_mode_groups'),
+            'global'           => $t('settings_rollout_mode_global'),
+        ];
+        $modeDescriptions = [
+            'disabled'         => $t('settings_rollout_mode_disabled_desc'),
+            'specific_clients' => $t('settings_rollout_mode_specific_desc'),
+            'client_groups'    => $t('settings_rollout_mode_groups_desc'),
+            'global'           => $t('settings_rollout_mode_global_desc'),
+        ];
+
+        // Banner classification — Disabled is intentionally muted (a
+        // post-activation safe state), Global needs a deliberate accent
+        // so the admin can't miss that everyone is enrolled.
+        $bannerClass = 'ls-rollout-banner-disabled';
+        $bannerText = $t('settings_rollout_banner_disabled');
+        if ($mode === 'specific_clients') {
+            $bannerClass = 'ls-rollout-banner-specific';
+            $bannerText = sprintf(
+                $t('settings_rollout_banner_specific'),
+                (int) $rolloutScopeSummary['client_count']
+            );
+            if (!empty($rolloutScopeSummary['sample_client_ids'])) {
+                $sample = implode(', ', array_map(function ($id) { return '#' . (int) $id; }, $rolloutScopeSummary['sample_client_ids']));
+                $bannerText .= ' (' . htmlspecialchars($sample) . (count($rolloutScopeSummary['sample_client_ids']) < (int) $rolloutScopeSummary['client_count'] ? '…' : '') . ')';
+            }
+        } elseif ($mode === 'client_groups') {
+            $bannerClass = 'ls-rollout-banner-groups';
+            $bannerText = sprintf(
+                $t('settings_rollout_banner_groups'),
+                (int) $rolloutScopeSummary['group_count'],
+                (int) ($rolloutScopeSummary['client_count_in_groups'] ?? 0)
+            );
+            if (!empty($rolloutScopeSummary['group_names'])) {
+                $names = array_map(function ($n) { return '<strong>' . htmlspecialchars($n) . '</strong>'; }, $rolloutScopeSummary['group_names']);
+                $bannerText .= ' — ' . implode(', ', $names);
+            }
+        } elseif ($mode === 'global') {
+            $bannerClass = 'ls-rollout-banner-global';
+            $bannerText = sprintf(
+                $t('settings_rollout_banner_global'),
+                (int) ($rolloutScopeSummary['total_clients'] ?? 0)
+            );
+        }
+    ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title"><?= htmlspecialchars($t('settings_panel_rollout')) ?></h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    <?= $t('settings_panel_rollout_sub') ?>
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <div class="ls-rollout-banner <?= htmlspecialchars($bannerClass) ?>">
+                    <span class="ls-rollout-banner-dot"></span>
+                    <span class="ls-rollout-banner-text"><?= $bannerText /* mixed-html — pre-escaped fragments + safe wrapper strings */ ?></span>
+                </div>
+
+                <div class="ls-field" style="margin-top:18px;">
+                    <label class="ls-field-label"><?= htmlspecialchars($t('settings_field_rollout_mode')) ?></label>
+                    <div class="ls-rollout-modes">
+                        <?php foreach ($modeLabels as $modeKey => $label): ?>
+                            <label class="ls-rollout-mode-card<?= ($mode === $modeKey) ? ' is-active' : '' ?>"
+                                   data-rollout-mode="<?= htmlspecialchars($modeKey) ?>">
+                                <input type="radio" name="<?= htmlspecialchars(\LoyaltySystem\Config\ConfigKeys::ROLLOUT_MODE) ?>"
+                                       value="<?= htmlspecialchars($modeKey) ?>"
+                                       <?= ($mode === $modeKey) ? 'checked' : '' ?>>
+                                <div class="ls-rollout-mode-card-inner">
+                                    <div class="ls-rollout-mode-label"><?= htmlspecialchars($label) ?></div>
+                                    <div class="ls-rollout-mode-desc"><?= htmlspecialchars($modeDescriptions[$modeKey]) ?></div>
+                                </div>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                    <div class="ls-field-help"><?= $t('settings_help_rollout_mode') ?></div>
+                </div>
+
+                <div class="ls-field" id="rollout-specific-clients-field"
+                     style="<?= ($mode === 'specific_clients') ? '' : 'display:none;' ?>">
+                    <label for="fld-rollout-client-ids" class="ls-field-label">
+                        <?= htmlspecialchars($t('settings_field_rollout_client_ids')) ?>
+                    </label>
+                    <textarea id="fld-rollout-client-ids"
+                              name="<?= htmlspecialchars(\LoyaltySystem\Config\ConfigKeys::ROLLOUT_CLIENT_IDS) ?>"
+                              class="ls-input ls-textarea"
+                              rows="4"
+                              placeholder="42, 88, 347&#10;or one id per line"><?= htmlspecialchars($rolloutClientIdsCsv) ?></textarea>
+                    <div class="ls-field-help"><?= $t('settings_help_rollout_client_ids') ?></div>
+                </div>
+
+                <div class="ls-field" id="rollout-client-groups-field"
+                     style="<?= ($mode === 'client_groups') ? '' : 'display:none;' ?>">
+                    <label class="ls-field-label">
+                        <?= htmlspecialchars($t('settings_field_rollout_groups')) ?>
+                    </label>
+                    <?php if (empty($clientGroupCatalog)): ?>
+                        <div class="ls-flash ls-flash-warning" style="margin:0;">
+                            <?= htmlspecialchars($t('settings_field_rollout_groups_empty')) ?>
+                        </div>
+                    <?php else: ?>
+                        <div class="ls-rollout-groups-list">
+                            <?php foreach ($clientGroupCatalog as $g): ?>
+                                <label class="ls-rollout-group-row">
+                                    <input type="checkbox"
+                                           name="<?= htmlspecialchars(\LoyaltySystem\Config\ConfigKeys::ROLLOUT_GROUP_IDS) ?>[]"
+                                           value="<?= (int) $g['id'] ?>"
+                                           <?= in_array((int) $g['id'], $rolloutSelectedGroupIds, true) ? 'checked' : '' ?>>
+                                    <span class="ls-rollout-group-name"><?= htmlspecialchars($g['name']) ?></span>
+                                    <span class="ls-rollout-group-count">
+                                        <?= sprintf($t('settings_rollout_group_member_count'), (int) $g['member_count']) ?>
+                                    </span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                    <div class="ls-field-help"><?= $t('settings_help_rollout_groups') ?></div>
+                </div>
+            </div>
+        </div>
+
+        <style>
+        /* Phase 11.2 — Rollout tab visuals. Same design language as the
+           rest of the settings page (ls-field, ls-panel) plus a few
+           local accents so the live-status banner reads at a glance. */
+        .ls-rollout-banner {
+            display: flex; align-items: center; gap: 10px;
+            padding: 14px 16px;
+            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+            font-size: 14px; line-height: 1.55;
+            background: #f8fafc; color: #334155;
+        }
+        .ls-rollout-banner-dot {
+            display: inline-block; flex-shrink: 0;
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #94a3b8;
+        }
+        .ls-rollout-banner-disabled { background: #f8fafc; border-color: #e2e8f0; color: #475569; }
+        .ls-rollout-banner-disabled .ls-rollout-banner-dot { background: #94a3b8; }
+        .ls-rollout-banner-specific { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+        .ls-rollout-banner-specific .ls-rollout-banner-dot { background: #3b82f6; }
+        .ls-rollout-banner-groups   { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
+        .ls-rollout-banner-groups .ls-rollout-banner-dot   { background: #06b6d4; }
+        .ls-rollout-banner-global   { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+        .ls-rollout-banner-global .ls-rollout-banner-dot   { background: #f59e0b; }
+
+        .ls-rollout-modes {
+            display: grid; gap: 10px;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        }
+        .ls-rollout-mode-card {
+            display: block;
+            padding: 12px 14px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+            position: relative;
+        }
+        .ls-rollout-mode-card input[type="radio"] {
+            position: absolute; top: 12px; right: 12px;
+            margin: 0;
+        }
+        [dir="rtl"] .ls-rollout-mode-card input[type="radio"],
+        .rtl .ls-rollout-mode-card input[type="radio"] { right: auto; left: 12px; }
+        .ls-rollout-mode-card:hover { border-color: #cbd5e1; }
+        .ls-rollout-mode-card.is-active { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12); background: #eff6ff; }
+        .ls-rollout-mode-label { font-weight: 600; color: #0f172a; margin-bottom: 4px; }
+        .ls-rollout-mode-desc  { font-size: 12.5px; color: #64748b; line-height: 1.5; }
+
+        .ls-rollout-groups-list {
+            display: flex; flex-direction: column;
+            border: 1px solid #e2e8f0; border-radius: 8px;
+            max-height: 360px; overflow-y: auto;
+            background: #ffffff;
+        }
+        .ls-rollout-group-row {
+            display: flex; align-items: center; gap: 10px;
+            padding: 9px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            margin: 0;
+            font-size: 13.5px;
+        }
+        .ls-rollout-group-row:last-child { border-bottom: 0; }
+        .ls-rollout-group-row:hover { background: #f8fafc; }
+        .ls-rollout-group-name  { flex: 1; color: #1e293b; }
+        .ls-rollout-group-count { color: #94a3b8; font-size: 12px; }
+        </style>
+
+        <script>
+        /* Phase 11.2 — Mode-switch UX. Toggling a mode card hides the
+           sub-fields for the other modes so the admin only ever sees
+           inputs relevant to the chosen mode. Save-path also clears
+           hidden modes' values server-side, but visually hiding them
+           is the more important signal. */
+        (function () {
+            var cards = document.querySelectorAll('.ls-rollout-mode-card');
+            var specificField = document.getElementById('rollout-specific-clients-field');
+            var groupsField   = document.getElementById('rollout-client-groups-field');
+            if (!cards.length || !specificField || !groupsField) { return; }
+
+            function activate(mode) {
+                cards.forEach(function (c) {
+                    var isThis = c.getAttribute('data-rollout-mode') === mode;
+                    c.classList.toggle('is-active', isThis);
+                    var radio = c.querySelector('input[type="radio"]');
+                    if (radio) { radio.checked = isThis; }
+                });
+                specificField.style.display = (mode === 'specific_clients') ? '' : 'none';
+                groupsField.style.display   = (mode === 'client_groups')    ? '' : 'none';
+            }
+
+            cards.forEach(function (c) {
+                c.addEventListener('click', function (ev) {
+                    // Don't double-trigger if the click was on the radio.
+                    var radio = c.querySelector('input[type="radio"]');
+                    if (ev.target !== radio) {
+                        if (radio) { radio.checked = true; }
+                    }
+                    activate(c.getAttribute('data-rollout-mode'));
+                });
+            });
+        })();
+        </script>
+
+    <?php elseif ($tab === 'general'): ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header"><h2 class="ls-panel-title"><?= htmlspecialchars($t('settings_panel_general')) ?></h2></div>
+            <div class="ls-panel-body">
+                <?php $field('select', ConfigKeys::ADMIN_LANGUAGE,
+                    $t('settings_field_admin_language'),
+                    $t('settings_help_admin_language'),
+                    ['options' => [
+                        'english' => $t('settings_admin_language_english'),
+                        'farsi'   => $t('settings_admin_language_farsi'),
+                        'auto'    => $t('settings_admin_language_auto'),
+                    ]]); ?>
+                <?php $field('checkbox', ConfigKeys::KEEP_DATA_ON_UNINSTALL,
+                    $t('settings_field_keep_data'),
+                    $t('settings_help_keep_data')); ?>
+                <?php /* Phase 15 — Debug Mode relocated to the Logging tab,
+                        where it now controls the two-tier audit logger. */ ?>
+                <?php /* Phase 15 — Base currency is now a dropdown of installed
+                        WHMCS currencies (tblcurrencies). Falls back to manual
+                        numeric entry only if the currency list is unavailable. */ ?>
+                <?php if (!empty($currencies)): ?>
+                    <?php $field('select', ConfigKeys::BASE_CURRENCY_ID,
+                        $t('settings_field_base_currency'),
+                        $t('settings_help_base_currency'),
+                        ['options' => $currencies]); ?>
+                <?php else: ?>
+                    <?php $field('number', ConfigKeys::BASE_CURRENCY_ID,
+                        $t('settings_field_base_currency'),
+                        $t('settings_help_base_currency'),
+                        ['min' => '1']); ?>
+                <?php endif; ?>
+                <?php /* Phase 9.11 — admin-controlled unit suffix for every loyalty amount display. */ ?>
+                <?php $field('text', ConfigKeys::UNIT_NAME,
+                    $t('settings_field_unit_name'),
+                    $t('settings_help_unit_name'),
+                    ['placeholder' => $t('settings_placeholder_unit_name')]); ?>
+                <?php /* Client-facing UI master switch (repurposed Phase 10.1 toggle). Off by default. */ ?>
+                <?php $field('checkbox', ConfigKeys::CLIENT_UI_ENABLED,
+                    'Show loyalty features to clients',
+                    'Master switch for every client-facing element of the module. When <strong>enabled</strong>, clients see the loyalty UI: the top-navbar balance button, the dashboard tier/points widget, the "Use Loyalty Credit" panel on invoices, and the loyalty page itself. When <strong>disabled</strong>, all of these are completely hidden and the loyalty page is unreachable — yet all background processing continues normally: clients still earn credit on eligible purchases and their tiers are still calculated. Use this to roll the module out silently (e.g. globally via the Rollout tab) and verify everything works before any client notices it is active. Note: this switch does not send notifications — to stay fully silent, also turn off both master toggles on the Notifications tab.'); ?>
+
+                <?php /* Phase 15 — client dashboard "Active Credits (FIFO)" toggle. Off (hidden) by default. */ ?>
+                <?php $field('checkbox', ConfigKeys::SHOW_ACTIVE_CREDITS,
+                    'Show "Active Credits (FIFO)" section on the client dashboard',
+                    'When enabled, clients see a table of their individual active credit buckets (remaining amount, expiry date, source) on the loyalty dashboard. Hidden by default.'); ?>
+
+                <?php $field('number', ConfigKeys::TIER_QUALIFICATION_WINDOW_DAYS, 'Tier Qualification Window (Days)',
+                    'How many days of purchase history count toward tier qualification (applies to all tiers uniformly). Accepts decimals for QA — e.g. <code>0.005</code> ≈ 7 minutes. Use whole numbers in production.',
+                    ['min' => '0', 'step' => 'any']); ?>
+
+            </div>
+        </div>
+
+    <?php elseif ($tab === 'earn'): ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header"><h2 class="ls-panel-title">Earn Rules</h2></div>
+            <div class="ls-panel-body">
+                <?php /* Phase 15 — "Enable point earning" and "Global earn rate"
+                        removed. Earning now respects the global rollout state, and
+                        earn rates come solely from the product-group Earn Rate
+                        matrix (no matrix entry → 0 earned). */ ?>
+                <?php $field('number', ConfigKeys::POINTS_LIFETIME_DAYS, 'Point lifetime (days)',
+                    'How many days after creation each earned bucket expires. Accepts decimals for QA — e.g. <code>0.005</code> ≈ 7 minutes — to verify expiration quickly. Use whole numbers in production.',
+                    ['min' => '0', 'step' => 'any']); ?>
+                <?php $field('checkbox', ConfigKeys::POINTS_NEVER_EXPIRE, 'Points never expire',
+                    'Overrides the lifetime above. Earned buckets remain valid indefinitely.'); ?>
+                <?php /* Phase 15 — "Refund grace days after expiry" removed. Spent
+                        loyalty credit is permanently consumed and never refunded. */ ?>
+            </div>
+        </div>
+
+    <?php elseif ($tab === 'discount-codes'): ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header"><h2 class="ls-panel-title"><?= htmlspecialchars($t('settings_panel_codes')) ?></h2></div>
+            <div class="ls-panel-body">
+                <?php $field('number', ConfigKeys::DISCOUNT_CODE_MIN_AMOUNT,
+                    $t('settings_field_code_min'),
+                    $t('settings_help_code_min'),
+                    ['min' => '0']); ?>
+                <?php $field('number', ConfigKeys::DISCOUNT_CODE_LIFETIME_DAYS,
+                    $t('settings_field_code_lifetime'),
+                    $t('settings_help_code_lifetime'),
+                    ['min' => '1']); ?>
+
+                <?php /* Phase 9.1: select2-powered multi-select replaces the JSON textarea. */ ?>
+                <div class="ls-field">
+                    <label for="fld-discount-code-eligible-product-ids" class="ls-field-label">
+                        <?= htmlspecialchars($t('settings_field_code_products')) ?>
+                    </label>
+                    <?php if (empty($eligibleProductsCatalog)): ?>
+                        <div class="ls-flash ls-flash-warning" style="margin:0;">
+                            <?= htmlspecialchars($t('settings_field_code_products_empty')) ?>
+                        </div>
+                    <?php else: ?>
+                        <?php /* Phase 10.8 — UI consistency refactor. The Phase 10.6
+                                select2 + bulk-toolbar split had a real save bug
+                                (jQuery `.val([1,2,3])` did strict-equal matching
+                                against string-typed `<option value>`s, so the
+                                bulk-selected items appeared but were never
+                                actually marked `selected` on the underlying
+                                `<select>` — form submit persisted nothing).
+                                We replace the whole widget with the same
+                                tri-state checkbox list pattern used on the
+                                product-groups items page. One UI language across
+                                the module, and the form posts native checkbox
+                                arrays so there's no path for that bug to recur. */ ?>
+                        <div class="ls-items-toolbar" style="margin-bottom: 10px;">
+                            <input type="search" id="ls-eligible-filter" class="ls-input"
+                                   placeholder="Filter by name…" style="max-width:320px;">
+                            <div class="ls-items-bulk">
+                                <a href="#" id="ls-eligible-select-all"><?= htmlspecialchars($t('settings_code_products_select_all')) ?></a>
+                                <span class="ls-items-bulk-sep">|</span>
+                                <a href="#" id="ls-eligible-deselect-all"><?= htmlspecialchars($t('settings_code_products_deselect_all')) ?></a>
+                            </div>
+                            <div class="ls-items-counts">
+                                <span><strong id="ls-eligible-count">0</strong> selected</span>
+                            </div>
+                        </div>
+                        <div class="ls-panel" style="padding:6px 8px 12px; max-height:420px; overflow-y:auto;">
+                            <div class="ls-item-list" data-group="product" id="ls-eligible-list">
+                                <?php $groupIdx = 0; foreach ($eligibleProductsCatalog as $groupName => $products):
+                                    $groupIdx++;
+                                    $groupSlug = 'ls-eligible-grp-' . $groupIdx;
+                                ?>
+                                    <label class="ls-item-group-header ls-item-group-toggle"
+                                           data-group-toggle="<?= htmlspecialchars($groupSlug) ?>">
+                                        <input type="checkbox" class="ls-group-toggle-cb">
+                                        <span class="ls-item-group-name"><?= htmlspecialchars($groupName) ?></span>
+                                        <span class="ls-item-group-count"
+                                              data-group-count="<?= htmlspecialchars($groupSlug) ?>"></span>
+                                    </label>
+                                    <?php foreach ($products as $p): ?>
+                                        <label class="ls-item-row"
+                                               data-name="<?= htmlspecialchars(mb_strtolower($p->name)) ?>"
+                                               data-group-name="<?= htmlspecialchars(mb_strtolower($groupName)) ?>"
+                                               data-whmcs-group="<?= htmlspecialchars($groupSlug) ?>">
+                                            <input type="checkbox"
+                                                   name="<?= htmlspecialchars(ConfigKeys::DISCOUNT_CODE_ELIGIBLE_PRODUCT_IDS) ?>[]"
+                                                   value="<?= (int) $p->id ?>"
+                                                <?= in_array((int) $p->id, $eligibleProductsSelected, true) ? 'checked' : '' ?>>
+                                            <span class="ls-item-label"><?= htmlspecialchars($p->name) ?></span>
+                                            <span class="ls-item-id">#<?= (int) $p->id ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    <div class="ls-field-help"><?= $t('settings_help_code_products') ?></div>
+                    <small class="ls-field-help" style="display:block;margin-top:4px;color:#94a3b8;">
+                        <?= htmlspecialchars($t('settings_code_products_hidden_note')) ?>
+                    </small>
+                </div>
+            </div>
+        </div>
+
+        <?php /* Phase 10.8 — Tri-state checkbox list (replaces select2).
+                Form submission now uses native checkbox-array semantics,
+                so the integer-vs-string `val()` mismatch that broke bulk
+                saves in Phase 10.6 is structurally impossible. Same
+                vanilla JS pattern used on the product-groups items page
+                — UI consistency across the module. */ ?>
+        <style>
+        /* Phase 15 — bulk Select All / Deselect All links in the eligible-
+           products toolbar. */
+        .ls-items-bulk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+        .ls-items-bulk a { color: #2563eb; text-decoration: none; cursor: pointer; }
+        .ls-items-bulk a:hover { text-decoration: underline; }
+        .ls-items-bulk-sep { color: #cbd5e1; }
+        </style>
+        <script>
+        (function () {
+            var listRoot = document.getElementById('ls-eligible-list');
+            if (!listRoot) { return; }
+            var filter = document.getElementById('ls-eligible-filter');
+            var totalCountEl = document.getElementById('ls-eligible-count');
+
+            function refreshTotal() {
+                if (!totalCountEl) { return; }
+                totalCountEl.textContent = listRoot.querySelectorAll(
+                    '.ls-item-row input[type=checkbox]:checked'
+                ).length;
+            }
+
+            function rowsForGroup(groupSlug) {
+                return Array.prototype.filter.call(
+                    listRoot.querySelectorAll(
+                        '.ls-item-row[data-whmcs-group="' + groupSlug + '"]'
+                    ),
+                    function (r) { return r.style.display !== 'none'; }
+                );
+            }
+
+            function syncGroupHeader(groupSlug) {
+                var rows = rowsForGroup(groupSlug);
+                var header = listRoot.querySelector(
+                    '.ls-item-group-toggle[data-group-toggle="' + groupSlug + '"]'
+                );
+                if (!header) { return; }
+                var headerCb = header.querySelector('.ls-group-toggle-cb');
+                var countEl = listRoot.querySelector(
+                    '[data-group-count="' + groupSlug + '"]'
+                );
+                if (rows.length === 0) {
+                    headerCb.checked = false;
+                    headerCb.indeterminate = false;
+                    if (countEl) { countEl.textContent = ''; }
+                    return;
+                }
+                var checked = rows.filter(function (r) {
+                    return r.querySelector('input[type=checkbox]').checked;
+                }).length;
+                if (checked === 0) {
+                    headerCb.checked = false;
+                    headerCb.indeterminate = false;
+                } else if (checked === rows.length) {
+                    headerCb.checked = true;
+                    headerCb.indeterminate = false;
+                } else {
+                    headerCb.checked = false;
+                    headerCb.indeterminate = true;
+                }
+                if (countEl) {
+                    countEl.textContent = checked + ' / ' + rows.length;
+                }
+            }
+
+            function syncAllGroupHeaders() {
+                listRoot.querySelectorAll('.ls-item-group-toggle').forEach(function (h) {
+                    syncGroupHeader(h.getAttribute('data-group-toggle'));
+                });
+            }
+
+            // Header click → bulk toggle every visible product in this group.
+            listRoot.querySelectorAll('.ls-item-group-toggle').forEach(function (header) {
+                var headerCb = header.querySelector('.ls-group-toggle-cb');
+                headerCb.addEventListener('change', function () {
+                    var groupSlug = header.getAttribute('data-group-toggle');
+                    var rows = rowsForGroup(groupSlug);
+                    var newState = headerCb.checked;
+                    rows.forEach(function (r) {
+                        r.querySelector('input[type=checkbox]').checked = newState;
+                    });
+                    headerCb.indeterminate = false;
+                    refreshTotal();
+                });
+            });
+
+            // Individual product change → resync its header (cheap).
+            listRoot.querySelectorAll('.ls-item-row input[type=checkbox]').forEach(function (cb) {
+                cb.addEventListener('change', function () {
+                    var row = cb.closest('.ls-item-row');
+                    if (!row) { return; }
+                    syncGroupHeader(row.getAttribute('data-whmcs-group'));
+                    refreshTotal();
+                });
+            });
+
+            // Global "Select All / Deselect All" — operates on VISIBLE
+            // rows only, so it respects an active filter (consistent with
+            // the per-group toggle). With no filter every row is visible,
+            // so it selects/clears everything.
+            function setAllVisible(state) {
+                listRoot.querySelectorAll('.ls-item-row').forEach(function (row) {
+                    if (row.style.display === 'none') { return; }
+                    row.querySelector('input[type=checkbox]').checked = state;
+                });
+                syncAllGroupHeaders();
+                refreshTotal();
+            }
+            var selectAllBtn = document.getElementById('ls-eligible-select-all');
+            var deselectAllBtn = document.getElementById('ls-eligible-deselect-all');
+            if (selectAllBtn) {
+                selectAllBtn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    setAllVisible(true);
+                });
+            }
+            if (deselectAllBtn) {
+                deselectAllBtn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    setAllVisible(false);
+                });
+            }
+
+            // Filter input — hides non-matching rows AND respects group
+            // headers (a "select all" in a filtered list only touches
+            // visible rows; hidden rows keep their previous state).
+            // Matches against both product name and group name.
+            if (filter) {
+                filter.addEventListener('input', function () {
+                    var q = filter.value.trim().toLowerCase();
+                    listRoot.querySelectorAll('.ls-item-row').forEach(function (row) {
+                        var name = row.getAttribute('data-name') || '';
+                        var groupName = row.getAttribute('data-group-name') || '';
+                        row.style.display = (q === '' || name.indexOf(q) !== -1 || groupName.indexOf(q) !== -1) ? '' : 'none';
+                    });
+                    // Show group header when its group name matches OR it has visible children.
+                    listRoot.querySelectorAll('.ls-item-group-header').forEach(function (h) {
+                        if (q === '') { h.style.display = ''; return; }
+                        var slug = h.getAttribute('data-group-toggle') || '';
+                        var groupNameEl = h.querySelector('.ls-item-group-name');
+                        var gName = groupNameEl ? groupNameEl.textContent.trim().toLowerCase() : '';
+                        var hasVisible = listRoot.querySelectorAll('.ls-item-row[data-whmcs-group="' + slug + '"]:not([style*="none"])').length > 0;
+                        h.style.display = (gName.indexOf(q) !== -1 || hasVisible) ? '' : 'none';
+                    });
+                    syncAllGroupHeaders();
+                });
+            }
+
+            syncAllGroupHeaders();
+            refreshTotal();
+        })();
+        </script>
+
+    <?php elseif ($tab === 'tier-eval'): ?>
+        <?php
+        /* Calculation model + USD-rate source. These decide HOW USD tier
+           thresholds are converted to the base currency and rounded. */
+        $modelOptions  = isset($tierCalcModelOptions) && is_array($tierCalcModelOptions)
+            ? $tierCalcModelOptions : ConfigKeys::tierCalcModelOptions();
+        $sourceOptions = isset($usdRateSourceOptions) && is_array($usdRateSourceOptions)
+            ? $usdRateSourceOptions : ConfigKeys::usdRateSourceOptions();
+        $previewUrl = isset($ratePreviewUrl) ? (string) $ratePreviewUrl : '';
+        ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Calculation Model &amp; Exchange Rate</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    How each tier's USD threshold is converted to the base currency and rounded.
+                    Grace periods (demotion protection) stay active in <strong>both</strong> models.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php $field('select', ConfigKeys::TIER_CALC_MODEL, 'Calculation model',
+                    '<strong>Smart Rounding</strong> — snaps each threshold to a clean, magnitude-scaled figure (e.g. 150M / 200M) and holds it steady until the rate moves far enough to matter (hysteresis). Coarser numbers, fewer tier shifts.<br>'
+                    . '<strong>Period Rounding</strong> — rounds the converted threshold to the nearest 1,000 (last three digits become zero) with no hold, so it closely tracks the selected averaging period and updates as the average moves.<br>'
+                    . '<em>In short: Smart = coarse &amp; steady (buffered) · Period = precise to the nearest 1,000 &amp; tracks the market (no buffer).</em>',
+                    ['options' => $modelOptions]); ?>
+
+                <?php $field('select', ConfigKeys::USD_RATE_SOURCE, 'USD exchange-rate source',
+                    'Which USD rate feeds the conversion. <strong>Latest</strong> is the live spot rate; the averages (3–60 days) smooth out volatility. '
+                    . 'A longer average = steadier thresholds. In Period mode this averaging period is the main smoothing mechanism.',
+                    ['options' => $sourceOptions]); ?>
+
+                <div class="ls-field">
+                    <label class="ls-field-label">Preview &amp; compare</label>
+                    <div class="ls-field-help" style="margin-bottom:8px;">
+                        Fetch the current value from every source and compare what each tier's
+                        threshold would be under <strong>Smart</strong> (currently published) vs
+                        <strong>Period</strong>, for the source selected above.
+                    </div>
+                    <button type="button" id="ls-rate-preview-btn"
+                            class="ls-btn ls-btn-secondary"
+                            data-preview-url="<?= htmlspecialchars($previewUrl) ?>">
+                        Preview current rates &amp; compare models
+                    </button>
+                    <div id="ls-rate-preview-out" style="margin-top:12px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <script>
+        (function () {
+            var btn = document.getElementById('ls-rate-preview-btn');
+            var out = document.getElementById('ls-rate-preview-out');
+            var srcSel = document.getElementById('fld-usd-rate-source');
+            if (!btn || !out) { return; }
+
+            function esc(s) {
+                return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+                    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+                });
+            }
+            function fmt(n) {
+                if (n === null || n === undefined || isNaN(n)) { return '—'; }
+                return Math.round(Number(n)).toLocaleString();
+            }
+
+            btn.addEventListener('click', function () {
+                var base = btn.getAttribute('data-preview-url');
+                if (!base) { out.innerHTML = '<div style="color:#991b1b;">Preview URL unavailable.</div>'; return; }
+                var chosen = srcSel ? srcSel.value : '';
+                var url = base + (chosen ? '&src=' + encodeURIComponent(chosen) : '');
+
+                btn.disabled = true;
+                out.innerHTML = '<div style="color:#64748b;">Fetching live rates from all sources…</div>';
+
+                fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (data) {
+                        btn.disabled = false;
+                        if (!data || !data.ok) {
+                            out.innerHTML = '<div style="color:#991b1b;">Preview failed'
+                                + (data && data.error ? ': ' + esc(data.error) : '') + '.</div>';
+                            return;
+                        }
+                        var sym = data.base_symbol || '';
+                        var html = '';
+
+                        // Source table.
+                        html += '<div style="font-weight:600;margin:4px 0;">Live rate by source (1 USD → base)</div>';
+                        html += '<table class="ls-table" style="width:100%;border-collapse:collapse;margin-bottom:14px;">';
+                        html += '<thead><tr>'
+                              + '<th style="text-align:left;padding:6px;border-bottom:1px solid #e2e8f0;">Source</th>'
+                              + '<th style="text-align:right;padding:6px;border-bottom:1px solid #e2e8f0;">Rate</th>'
+                              + '</tr></thead><tbody>';
+                        (data.sources || []).forEach(function (s) {
+                            var isActive = (s.source === data.compare_source);
+                            html += '<tr' + (isActive ? ' style="background:#f1f5f9;"' : '') + '>'
+                                  + '<td style="padding:6px;border-bottom:1px solid #f1f5f9;">' + esc(s.label)
+                                  + (isActive ? ' <span style="color:#2563eb;font-size:11px;">(comparing)</span>' : '') + '</td>'
+                                  + '<td style="padding:6px;text-align:right;border-bottom:1px solid #f1f5f9;">'
+                                  + (s.rate === null ? '<span style="color:#991b1b;">unreachable</span>' : fmt(s.rate) + ' ' + esc(sym))
+                                  + '</td></tr>';
+                        });
+                        html += '</tbody></table>';
+
+                        // Comparison table.
+                        if (data.tiers && data.tiers.length) {
+                            html += '<div style="font-weight:600;margin:4px 0;">Threshold comparison @ ' + esc(data.compare_source) + '</div>';
+                            html += '<table class="ls-table" style="width:100%;border-collapse:collapse;">';
+                            html += '<thead><tr>'
+                                  + '<th style="text-align:left;padding:6px;border-bottom:1px solid #e2e8f0;">Tier</th>'
+                                  + '<th style="text-align:right;padding:6px;border-bottom:1px solid #e2e8f0;">Min (USD)</th>'
+                                  + '<th style="text-align:right;padding:6px;border-bottom:1px solid #e2e8f0;">Smart (current)</th>'
+                                  + '<th style="text-align:right;padding:6px;border-bottom:1px solid #e2e8f0;">Period (now)</th>'
+                                  + '</tr></thead><tbody>';
+                            data.tiers.forEach(function (t) {
+                                var diff = (t.smart_current !== null && t.period_now !== null
+                                            && Math.round(t.smart_current) !== Math.round(t.period_now));
+                                html += '<tr>'
+                                      + '<td style="padding:6px;border-bottom:1px solid #f1f5f9;">' + esc(t.name) + '</td>'
+                                      + '<td style="padding:6px;text-align:right;border-bottom:1px solid #f1f5f9;">' + fmt(t.min_usd) + '</td>'
+                                      + '<td style="padding:6px;text-align:right;border-bottom:1px solid #f1f5f9;">'
+                                      + (t.smart_current === null ? '<span style="color:#64748b;">not anchored</span>' : fmt(t.smart_current) + ' ' + esc(sym)) + '</td>'
+                                      + '<td style="padding:6px;text-align:right;border-bottom:1px solid #f1f5f9;'
+                                      + (diff ? 'color:#b45309;font-weight:600;' : '') + '">'
+                                      + (t.period_now === null ? '—' : fmt(t.period_now) + ' ' + esc(sym)) + '</td>'
+                                      + '</tr>';
+                            });
+                            html += '</tbody></table>';
+                            html += '<div class="ls-field-help" style="margin-top:6px;">'
+                                  + 'Highlighted Period values differ from the currently-published Smart threshold. '
+                                  + 'Switching the model/source below and saving re-anchors thresholds on the next tier evaluation.</div>';
+                        } else {
+                            html += '<div style="color:#64748b;">No active tiers to compare.</div>';
+                        }
+
+                        out.innerHTML = html;
+                    })
+                    .catch(function () {
+                        btn.disabled = false;
+                        out.innerHTML = '<div style="color:#991b1b;">Preview request failed. Check connectivity and try again.</div>';
+                    });
+            });
+        })();
+        </script>
+
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Warning Windows</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    How far in advance customers are warned. These are lead times, not run cadences.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php $field('number', ConfigKeys::DOWNGRADE_WARNING_DAYS_AHEAD, 'Downgrade warning lead time (days)',
+                    'Notify clients this many days before they would lose their current tier.',
+                    ['min' => '1']); ?>
+                <?php $field('number', ConfigKeys::EXPIRING_SOON_WARNING_DAYS, 'Expiring-soon warning (days)',
+                    'Notify clients this many days before a loyalty bucket expires.',
+                    ['min' => '1']); ?>
+            </div>
+        </div>
+
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Threshold Stability (Hysteresis)</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    Tier thresholds are USD-based and move with the exchange rate. This dead-band
+                    stops a rate that hovers on a rounding boundary from flip-flopping the threshold
+                    (e.g. 100M ⇄ 150M) day after day.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php $field('number', ConfigKeys::TIER_THRESHOLD_HYSTERESIS_PERCENT, 'Hysteresis dead-band (%)',
+                    'How far the converted threshold must clear a rounding boundary before it shifts up or down. '
+                    . '2% is the recommended default. Higher = stickier thresholds (fewer shifts); 0 = disabled (live rounding). '
+                    . 'The exact up/down trigger points are shown on each tier\'s edit page.',
+                    ['min' => '0', 'max' => '50', 'step' => '0.5']); ?>
+            </div>
+        </div>
+
+    <?php elseif ($tab === 'cron-jobs'): ?>
+        <?php
+        /* CRON_ENABLED must default to TRUE when no settings row exists —
+           cron.php reads it with default=true, so the UI must match. */
+        $cronEnabled = !array_key_exists(ConfigKeys::CRON_ENABLED, $values)
+            || (string) $values[ConfigKeys::CRON_ENABLED] === '1';
+        $cronRoot = defined('ROOTDIR') ? ROOTDIR : rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+        $cronCmd  = '/usr/local/bin/php -q ' . $cronRoot . '/modules/addons/loyaltySystem/cron.php';
+        ?>
+
+        <!-- ─── Setup ──────────────────────────────────────────────── -->
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Setup</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    Register the dispatcher once in cPanel, then control all scheduling from here.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <div class="ls-field">
+                    <label for="fld-cron-enabled" class="ls-field-label">Enable Standalone Cron</label>
+                    <label class="ls-switch">
+                        <input type="checkbox" id="fld-cron-enabled"
+                               name="<?= htmlspecialchars(ConfigKeys::CRON_ENABLED) ?>"
+                               value="1" <?= $cronEnabled ? 'checked' : '' ?>>
+                        <span class="ls-switch-slider"></span>
+                    </label>
+                    <div class="ls-field-help">
+                        Master switch. When OFF, <code>cron.php</code> exits immediately and runs no
+                        jobs — pause all background work from here without touching the cPanel cron entry.
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-field-label">cPanel Cron Command</label>
+                    <input type="text" class="ls-input ls-mono" readonly
+                           onclick="this.select();"
+                           value="<?= htmlspecialchars($cronCmd) ?>">
+                    <div class="ls-field-help">
+                        Add this once in <strong>cPanel → Cron Jobs</strong> at the schedule
+                        <code>*/5 * * * *</code> (every 5 minutes). Click the field to select, then copy.
+                        Each job still respects its own interval — a frequent dispatcher tick is safe.
+                        Check <strong>MultiPHP Manager</strong> if your server uses a different PHP binary path.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ─── Job Intervals ──────────────────────────────────────── -->
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Job Intervals</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    How often each job is allowed to run. A job is skipped if its interval has not
+                    elapsed since the last successful run — so reducing the cPanel tick frequency is safe.
+                    <br>
+                    <strong>At (optional):</strong> leave blank to keep the relative interval above, or set a
+                    start time (HH:MM) to run on a fixed daily schedule aligned to that time — e.g.
+                    <em>24h at 00:00</em> = once a day at 12:00&nbsp;AM; <em>6h at 06:00</em> = 00:00 / 06:00 /
+                    12:00 / 18:00; <em>3h at 03:00</em> = every 3 hours from 3:00&nbsp;AM. If the server is down
+                    across a scheduled time, that run is skipped (no catch-up) — the next slot runs as normal.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php $field('number', ConfigKeys::TIER_RECHECK_HOURS, 'Tier Recalculation (hours)',
+                    'Evaluates each client\'s tier against their spend/wallet history. Minimum 1 hour.',
+                    ['min' => '1', 'tooltip' =>
+                        'Reads each active client\'s qualifying spend and wallet balance, compares against tier thresholds, ' .
+                        'and promotes or demotes accordingly. On normal ticks only clients whose scheduled re-evaluation ' .
+                        'date has passed are processed (up to 500 per run). On Force Run, every active client is swept ' .
+                        'in chunks of 500 with a brief pause between chunks to avoid sustained DB pressure.'
+                    ]); ?>
+                <?php $field('time', ConfigKeys::TIER_RECHECK_ANCHOR, 'Tier Recalculation — at (optional)',
+                    'Leave blank for the interval above. Set a time to run on a fixed daily schedule aligned to it.',
+                    ['tooltip' =>
+                        'Optional start time (HH:MM). When set, the job runs at that time and every "interval" hours ' .
+                        'after it, aligned to the local day — e.g. interval 24h + 00:00 runs once daily at midnight. ' .
+                        'A run missed because the server was down is skipped; the next scheduled slot runs normally.'
+                    ]); ?>
+                <?php $field('number', ConfigKeys::EXPIRATION_SWEEP_HOURS, 'Expiration Sweep (hours)',
+                    'Zeros out loyalty buckets whose expiry date has passed. Minimum 1 hour.',
+                    ['min' => '1', 'tooltip' =>
+                        'Scans loyalty credit buckets whose expires_at timestamp is in the past and sets their ' .
+                        'remaining_amount to zero. Processes up to 500 rows per run. Expired rows are kept in ' .
+                        'history — they are not deleted, only zeroed so reports and the client dashboard remain accurate.'
+                    ]); ?>
+                <?php $field('time', ConfigKeys::EXPIRATION_SWEEP_ANCHOR, 'Expiration Sweep — at (optional)',
+                    'Leave blank for the interval above. Set a time to run on a fixed daily schedule aligned to it.',
+                    ['tooltip' =>
+                        'Optional start time (HH:MM). When set, the job runs at that time and every "interval" hours ' .
+                        'after it — e.g. interval 6h + 06:00 runs at 00:00 / 06:00 / 12:00 / 18:00. A run missed ' .
+                        'because the server was down is skipped; the next scheduled slot runs normally.'
+                    ]); ?>
+                <?php $field('number', ConfigKeys::DOWNGRADE_WARNING_HOURS, 'Downgrade Warning Scan (hours)',
+                    'Flags clients at risk of losing their current tier. Minimum 1 hour.',
+                    ['min' => '1', 'tooltip' =>
+                        'Checks clients currently holding a tier to see if their projected spend by the end of ' .
+                        'their evaluation window will fall below the tier threshold. Clients at risk are flagged ' .
+                        'and a warning notification is dispatched. A 7-day cooldown per client prevents repeated ' .
+                        'warnings. Processes up to 500 clients per run.'
+                    ]); ?>
+                <?php $field('time', ConfigKeys::DOWNGRADE_WARNING_ANCHOR, 'Downgrade Warning Scan — at (optional)',
+                    'Leave blank for the interval above. Set a time to run on a fixed daily schedule aligned to it.',
+                    ['tooltip' =>
+                        'Optional start time (HH:MM). When set, the job runs at that time and every "interval" hours ' .
+                        'after it, aligned to the local day. A run missed because the server was down is skipped; ' .
+                        'the next scheduled slot runs normally.'
+                    ]); ?>
+                <?php $field('number', ConfigKeys::DISCOUNT_CODE_CLEANUP_HOURS, 'Discount Code Cleanup (hours)',
+                    'Marks expired and fully-used discount codes. Minimum 1 hour.',
+                    ['min' => '1', 'tooltip' =>
+                        'Reconciles loyalty discount codes against WHMCS promotions in two passes: ' .
+                        '(1) marks active codes as expired if their valid_until date has passed; ' .
+                        '(2) marks active codes as used if the linked WHMCS promotion has recorded at least one use. ' .
+                        'Both passes run in batches of 500. Idempotent — safe to run frequently.'
+                    ]); ?>
+                <?php $field('time', ConfigKeys::DISCOUNT_CODE_CLEANUP_ANCHOR, 'Discount Code Cleanup — at (optional)',
+                    'Leave blank for the interval above. Set a time to run on a fixed daily schedule aligned to it.',
+                    ['tooltip' =>
+                        'Optional start time (HH:MM). When set, the job runs at that time and every "interval" hours ' .
+                        'after it, aligned to the local day. A run missed because the server was down is skipped; ' .
+                        'the next scheduled slot runs normally.'
+                    ]); ?>
+                <?php $field('number', ConfigKeys::EXPIRING_SOON_NOTIFICATION_HOURS, 'Expiring-Soon Notifications (hours)',
+                    'Sends warnings to clients about buckets expiring within the warning window. Minimum 1 hour.',
+                    ['min' => '1', 'tooltip' =>
+                        'Finds loyalty credit buckets expiring within the configured warning window (Tier Evaluation tab) ' .
+                        'and sends a notification to the bucket\'s owner. Each bucket generates at most one notification — ' .
+                        'a payload hash in the notifications log prevents duplicate sends. Clients outside the rollout ' .
+                        'scope are skipped. Processes up to 500 buckets per run, looping until all are covered.'
+                    ]); ?>
+                <?php $field('time', ConfigKeys::EXPIRING_SOON_NOTIFICATION_ANCHOR, 'Expiring-Soon Notifications — at (optional)',
+                    'Leave blank for the interval above. Set a time to run on a fixed daily schedule aligned to it.',
+                    ['tooltip' =>
+                        'Optional start time (HH:MM). When set, the job runs at that time and every "interval" hours ' .
+                        'after it, aligned to the local day. A run missed because the server was down is skipped; ' .
+                        'the next scheduled slot runs normally.'
+                    ]); ?>
+                <?php $field('number', ConfigKeys::AUDIT_LOG_PRUNE_HOURS, 'Audit Log Pruning (hours)',
+                    'Deletes audit log rows older than the retention window (configured in the Logging tab). Minimum 1 hour.',
+                    ['min' => '1', 'tooltip' =>
+                        'Deletes rows from mod_loyalty_audit_logs that are older than the retention period set in the ' .
+                        'Logging tab (default 90 days). Runs in batches of 500 rows with a 50 ms pause between batches ' .
+                        'to avoid table locks. Capped at 100,000 rows per run — any remaining backlog is caught on the ' .
+                        'next tick. Includes triple safety checks to ensure only the audit log table is ever targeted.'
+                    ]); ?>
+                <?php $field('time', ConfigKeys::AUDIT_LOG_PRUNE_ANCHOR, 'Audit Log Pruning — at (optional)',
+                    'Leave blank for the interval above. Set a time to run on a fixed daily schedule aligned to it.',
+                    ['tooltip' =>
+                        'Optional start time (HH:MM). When set, the job runs at that time and every "interval" hours ' .
+                        'after it, aligned to the local day. A run missed because the server was down is skipped; ' .
+                        'the next scheduled slot runs normally.'
+                    ]); ?>
+                <?php $field('number', ConfigKeys::MARKETING_EXPORT_MINUTES, 'Marketing Export (minutes)',
+                    'Processes queued marketing CSV exports. Sub-hourly — configured in minutes. Minimum 1 minute.',
+                    ['min' => '1', 'tooltip' =>
+                        'Claims one pending marketing export from the queue, applies its segment filter, streams the ' .
+                        'matching clients to a CSV file in storage/exports/, then marks the job complete or failed. ' .
+                        'One export is processed per tick to keep wall-clock time predictable. Also sweeps export ' .
+                        'files and their tracking rows older than 7 days. Does nothing and writes no log entries ' .
+                        'when the queue is empty and there are no expired files to clean.'
+                    ]); ?>
+            </div>
+        </div>
+
+    <?php elseif ($tab === 'notifications'): ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header"><h2 class="ls-panel-title">Notifications</h2></div>
+            <div class="ls-panel-body">
+                <?php $field('checkbox', ConfigKeys::NOTIFY_EMAIL_ENABLED, 'Send email notifications',
+                    'Master switch for ALL email. Templates editable at <strong>Setup → Email Templates</strong> (look for entries starting with <code>mod_loyalty_*</code>).'); ?>
+                <?php $field('checkbox', ConfigKeys::NOTIFY_SMS_ENABLED, 'Send SMS notifications',
+                    'Master switch for ALL SMS. Requires the SMS Gateway tab to be configured.'); ?>
+                <?php $field('checkbox', ConfigKeys::NOTIFY_ACTIVE_CLIENTS_ONLY, 'Send notifications to Active clients only',
+                    'When enabled (default), ALL email and SMS notifications are delivered only to clients whose WHMCS status is <strong>Active</strong>. Disable to also notify <strong>Inactive</strong> and <strong>Closed</strong> clients.'); ?>
+            </div>
+        </div>
+
+        <?php
+        /* Per-event, per-channel matrix. Each event routes independently to
+           Email (NOTIFY_EVENT_*) and/or SMS (NOTIFY_SMS_EVENT_*). A small
+           inline switch renderer keeps the matrix cells compact. */
+        $switch = function ($key) use ($values) {
+            $val = isset($values[$key]) ? (string) $values[$key] : '';
+            $id = 'fld-' . str_replace('_', '-', $key);
+            ?>
+            <label class="ls-switch" for="<?= htmlspecialchars($id) ?>">
+                <input type="checkbox" id="<?= htmlspecialchars($id) ?>" name="<?= htmlspecialchars($key) ?>"
+                       value="1" <?= ($val === '1') ? 'checked' : '' ?>>
+                <span class="ls-switch-slider"></span>
+            </label>
+            <?php
+        };
+        $eventRows = [
+            ['Tier promoted', 'Fires when a client moves up a tier.',
+                ConfigKeys::NOTIFY_EVENT_TIER_PROMOTED, ConfigKeys::NOTIFY_SMS_EVENT_TIER_PROMOTED],
+            ['Downgrade warning', 'Fires N days before a client loses a tier (Settings → Tier Evaluation).',
+                ConfigKeys::NOTIFY_EVENT_DOWNGRADE_WARNING, ConfigKeys::NOTIFY_SMS_EVENT_DOWNGRADE_WARNING],
+            ['Credit expiring soon', 'Fires when a loyalty credit bucket is within the expiring-soon window.',
+                ConfigKeys::NOTIFY_EVENT_EXPIRING_SOON, ConfigKeys::NOTIFY_SMS_EVENT_EXPIRING_SOON],
+            ['Discount code issued', 'Fires when a client converts loyalty credit to a coupon.',
+                ConfigKeys::NOTIFY_EVENT_DISCOUNT_CODE_ISSUED, ConfigKeys::NOTIFY_SMS_EVENT_DISCOUNT_CODE_ISSUED],
+        ];
+        ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Per-Event Channels</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    Choose which channel each event uses — independently. A row sends only on the columns enabled here, and only while the matching master switch above is on. Both off = that event is silenced.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <table class="ls-matrix">
+                    <thead>
+                        <tr>
+                            <th class="ls-matrix-event">Event</th>
+                            <th class="ls-matrix-ch">Email</th>
+                            <th class="ls-matrix-ch">SMS</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($eventRows as $row): ?>
+                            <tr>
+                                <td class="ls-matrix-event">
+                                    <span class="ls-matrix-event-name"><?= htmlspecialchars($row[0]) ?></span>
+                                    <span class="ls-matrix-event-help"><?= htmlspecialchars($row[1]) ?></span>
+                                </td>
+                                <td class="ls-matrix-ch"><?php $switch($row[2]); ?></td>
+                                <td class="ls-matrix-ch"><?php $switch($row[3]); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <?php
+        /* Editable SMS templates. Boxes are pre-filled with the default
+           Persian text so the admin can tweak the wording directly. Clearing
+           a box falls back to that same default at send time. Placeholders
+           are the same variables the matching email template receives. */
+        $smsTplDefaults = ConfigKeys::smsTemplateDefaults();
+        $smsTemplates = [
+            [ConfigKeys::SMS_TEMPLATE_TIER_PROMOTED, 'Tier promoted',
+                '<code>{tier_name}</code> <code>{from_tier_name}</code> <code>{balance}</code> <code>{client_first_name}</code> <code>{client_last_name}</code>'],
+            [ConfigKeys::SMS_TEMPLATE_DOWNGRADE_WARNING, 'Downgrade warning',
+                '<code>{tier_name}</code> <code>{warning_days}</code> <code>{shortfall_amount}</code> <code>{wallet_shortfall}</code> <code>{client_first_name}</code>'],
+            [ConfigKeys::SMS_TEMPLATE_EXPIRING_SOON, 'Credit expiring soon',
+                '<code>{amount}</code> <code>{days_left}</code> <code>{expires_at}</code> <code>{client_first_name}</code>'],
+            [ConfigKeys::SMS_TEMPLATE_DISCOUNT_CODE_ISSUED, 'Discount code issued',
+                '<code>{code}</code> <code>{amount}</code> <code>{expires_at}</code> <code>{client_first_name}</code>'],
+        ];
+        ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">SMS Message Templates</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    Edit the SMS text per event. Boxes are pre-filled with the default wording; clear a box to fall back to that default. Email bodies are edited separately at <strong>Setup → Email Templates</strong> (<code>mod_loyalty_*</code>).
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php foreach ($smsTemplates as $tpl): ?>
+                    <?php
+                    $tplKey = $tpl[0];
+                    $stored = isset($values[$tplKey]) ? (string) $values[$tplKey] : '';
+                    // Pre-fill with the default when nothing is stored (or it was
+                    // cleared), so the textarea always reflects what will be sent.
+                    $display = (trim($stored) !== '') ? $stored : (string) ($smsTplDefaults[$tplKey] ?? '');
+                    $tplId = 'fld-' . str_replace('_', '-', $tplKey);
+                    ?>
+                    <div class="ls-field">
+                        <label for="<?= htmlspecialchars($tplId) ?>" class="ls-field-label"><?= htmlspecialchars($tpl[1]) ?></label>
+                        <textarea id="<?= htmlspecialchars($tplId) ?>" name="<?= htmlspecialchars($tplKey) ?>"
+                                  class="ls-input ls-textarea" rows="2" dir="auto"><?= htmlspecialchars($display) ?></textarea>
+                        <div class="ls-field-help">Placeholders: <?= $tpl[2] ?></div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <style>
+        /* Per-event channel matrix */
+        .ls-matrix { width: 100%; border-collapse: collapse; }
+        .ls-matrix thead th {
+            text-align: left; font-size: 12px; font-weight: 600; color: #64748b;
+            text-transform: uppercase; letter-spacing: 0.04em;
+            padding: 0 12px 10px; border-bottom: 1px solid #e2e8f0;
+        }
+        .ls-matrix th.ls-matrix-ch, .ls-matrix td.ls-matrix-ch { text-align: center; width: 92px; }
+        .ls-matrix tbody td { padding: 14px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+        .ls-matrix tbody tr:last-child td { border-bottom: 0; }
+        .ls-matrix-event-name { display: block; font-weight: 600; color: #0f172a; font-size: 14px; }
+        .ls-matrix-event-help { display: block; margin-top: 2px; font-size: 12px; color: #64748b; }
+        </style>
+
+    <?php elseif ($tab === 'sms'): ?>
+        <?php /* Dedicated driver for the send-post.php SMS service. Used first when its URL is set. */ ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">SMS Service (send-post.php)</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    Recommended driver for the in-house SMS service. When the Service URL is set it takes priority over the generic drivers below. Loyalty messages are sent as free text (POST <code>reciver</code> + <code>text</code>).
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php $field('text', ConfigKeys::SMS_SENDPOST_URL, 'Service URL',
+                    'Full HTTPS URL of the <code>send-post.php</code> endpoint. Leave empty to fall back to the generic drivers below.',
+                    ['placeholder' => 'https://your-domain/send-post.php']); ?>
+                <?php $field('text', ConfigKeys::SMS_SENDPOST_APIPASS, 'API token (APIPass)',
+                    'Authentication token from the service administrator. <strong>Stored in <code>mod_loyalty_settings</code>; the resolved request body is never written to logs.</strong>'); ?>
+            </div>
+        </div>
+
+        <?php /* Admin connectivity test — sends one message to one number via the active driver. */ ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title">Send Test SMS</h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    Send a one-off message to any number to confirm the gateway works. Uses whichever driver is configured above. Save your gateway settings first.
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <div class="ls-field">
+                    <label for="ls-test-sms-phone" class="ls-field-label">Recipient number</label>
+                    <input type="text" id="ls-test-sms-phone" name="test_sms_phone" class="ls-input"
+                           value="" placeholder="09120000000" autocomplete="off">
+                    <div class="ls-field-help">Digits only, optionally with a leading <code>+</code> country code.</div>
+                </div>
+                <div class="ls-field">
+                    <label for="ls-test-sms-message" class="ls-field-label">Message</label>
+                    <textarea id="ls-test-sms-message" name="test_sms_message" class="ls-input ls-textarea"
+                              rows="2" dir="auto" maxlength="500" placeholder="Test message"></textarea>
+                </div>
+                <button type="submit" class="ls-btn ls-btn-secondary"
+                        formaction="<?= htmlspecialchars($baseUrl . '&action=settings&do=send-test-sms') ?>"
+                        formmethod="post">
+                    Send Test SMS
+                </button>
+            </div>
+        </div>
+
+        <details class="ls-panel ls-collapsible">
+            <summary class="ls-panel-header">
+                <h2 class="ls-panel-title">SMS Gateway (Generic HTTP Driver)</h2>
+                <span class="ls-collapsible-hint">Advanced · click to expand</span>
+            </summary>
+            <div class="ls-panel-body">
+                <?php $field('text', ConfigKeys::SMS_ENDPOINT_URL, 'Endpoint URL',
+                    'Full HTTPS URL of your SMS provider (e.g. <code>https://api.provider.ir/send</code>).',
+                    ['placeholder' => 'https://api.example.com/send']); ?>
+                <?php $field('select', ConfigKeys::SMS_HTTP_METHOD, 'HTTP method', '',
+                    ['options' => ['POST' => 'POST', 'GET' => 'GET']]); ?>
+                <?php $field('textarea', ConfigKeys::SMS_PAYLOAD_TEMPLATE, 'Payload template',
+                    'For POST: JSON body sent to the endpoint. For GET: query-string template (e.g. <code>to={recipient}&amp;text={message}</code>). Placeholders: <code>{recipient}</code> <code>{message}</code> <code>{sender}</code>.',
+                    ['rows' => 4]); ?>
+                <?php $field('textarea', ConfigKeys::SMS_HEADERS, 'HTTP headers (JSON)',
+                    'JSON object of headers, e.g. <code>{"Authorization":"Bearer XYZ","Content-Type":"application/json"}</code>.',
+                    ['rows' => 3]); ?>
+                <?php $field('text', ConfigKeys::SMS_SENDER_ID, 'Sender ID',
+                    'Optional sender identifier, injected as <code>{sender}</code> in the payload template.'); ?>
+                <?php $field('text', ConfigKeys::SMS_SUCCESS_RESPONSE_CONTAINS, 'Success response contains',
+                    'Substring expected in a successful response. If found, the send is treated as delivered.',
+                    ['placeholder' => '"status":"success"']); ?>
+            </div>
+        </details>
+
+        <?php /* Phase 9.16 — Universal URL / GET driver with dynamic auth placeholders. */ ?>
+        <details class="ls-panel ls-collapsible">
+            <summary class="ls-panel-header">
+                <h2 class="ls-panel-title">Universal URL / GET SMS Driver (Phase 9.16)</h2>
+                <span class="ls-collapsible-hint">Advanced · click to expand</span>
+            </summary>
+            <div class="ls-panel-body">
+                <p class="ls-field-help" style="margin:0 0 12px;">
+                    Drop-in driver for providers that expose a simple URL template. Credentials live in their own fields so the URL template stays clean and shareable.
+                </p>
+                <?php $field('text', ConfigKeys::SMS_URL_TEMPLATE, 'URL template',
+                    'Full URL with placeholders. All values are URL-encoded on substitution. Supported placeholders: '
+                    . '<code>{username}</code> <code>{password}</code> <code>{apikey}</code> '
+                    . '<code>{sender}</code> <code>{phone}</code> <code>{message}</code>. '
+                    . 'Examples:<br>'
+                    . '<code>https://api.provider.com/send?user={username}&amp;pass={password}&amp;sender={sender}&amp;to={phone}&amp;text={message}</code><br>'
+                    . '<code>https://sms.example.com/api?apikey={apikey}&amp;to={phone}&amp;msg={message}</code>',
+                    ['placeholder' => 'https://api.provider.com/send?user={username}&pass={password}&to={phone}&text={message}']); ?>
+                <?php $field('text', ConfigKeys::SMS_URL_USERNAME, 'Username',
+                    'Substituted for <code>{username}</code> in the URL template. Leave blank if your provider uses an API key instead.'); ?>
+                <?php $field('text', ConfigKeys::SMS_URL_PASSWORD, 'Password',
+                    'Substituted for <code>{password}</code>. <strong>Stored in plain text in <code>mod_loyalty_settings</code>; the resolved URL is never written to logs.</strong>'); ?>
+                <?php $field('text', ConfigKeys::SMS_URL_APIKEY, 'API key',
+                    'Substituted for <code>{apikey}</code>. Use this for providers that authenticate with a single token instead of user/pass.'); ?>
+                <p class="ls-field-help" style="margin-top:6px;">
+                    The <strong>Sender ID</strong> field above and the <strong>Success response contains</strong> field both apply to this driver too — they are shared with the generic HTTP driver to avoid duplication.
+                </p>
+            </div>
+        </details>
+
+        <style>
+        /* Collapsible advanced driver panels (native <details>). */
+        .ls-collapsible > summary.ls-panel-header {
+            cursor: pointer; list-style: none;
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        }
+        .ls-collapsible > summary.ls-panel-header::-webkit-details-marker { display: none; }
+        .ls-collapsible > summary.ls-panel-header::after {
+            content: '▸'; color: #94a3b8; font-size: 14px; transition: transform 0.15s ease;
+        }
+        .ls-collapsible[open] > summary.ls-panel-header::after { transform: rotate(90deg); }
+        .ls-collapsible-hint {
+            font-size: 12px; color: #94a3b8; font-weight: 500; margin-left: auto;
+        }
+        .ls-collapsible > summary.ls-panel-header .ls-panel-title { margin-right: auto; }
+        </style>
+
+    <?php elseif ($tab === 'logging'):
+        /** @var array $auditLogSummary */
+        $auditEnabled = ((string) ($values[\LoyaltySystem\Config\ConfigKeys::AUDIT_LOG_ENABLED] ?? '0') === '1');
+        $auditRetention = (int) ($values[\LoyaltySystem\Config\ConfigKeys::AUDIT_LOG_RETENTION_DAYS] ?? 90);
+    ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title"><?= htmlspecialchars($t('settings_panel_logging')) ?></h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    <?= $t('settings_panel_logging_sub') ?>
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php /* Live status snapshot. Counts come from the same
+                        AuditLogRepository the Audit Log page uses. */ ?>
+                <div class="ls-logging-stats">
+                    <div class="ls-logging-stat ls-logging-stat-total">
+                        <div class="ls-logging-stat-label"><?= htmlspecialchars($t('settings_logging_stat_total')) ?></div>
+                        <div class="ls-logging-stat-value"><?= number_format((int) $auditLogSummary['total']) ?></div>
+                    </div>
+                    <div class="ls-logging-stat ls-logging-stat-info">
+                        <div class="ls-logging-stat-label">Info</div>
+                        <div class="ls-logging-stat-value"><?= number_format((int) $auditLogSummary['by_severity']['info']) ?></div>
+                    </div>
+                    <div class="ls-logging-stat ls-logging-stat-warning">
+                        <div class="ls-logging-stat-label">Warning</div>
+                        <div class="ls-logging-stat-value"><?= number_format((int) $auditLogSummary['by_severity']['warning']) ?></div>
+                    </div>
+                    <div class="ls-logging-stat ls-logging-stat-error">
+                        <div class="ls-logging-stat-label">Error</div>
+                        <div class="ls-logging-stat-value"><?= number_format((int) $auditLogSummary['by_severity']['error']) ?></div>
+                    </div>
+                </div>
+                <?php if (!empty($auditLogSummary['oldest']) || !empty($auditLogSummary['newest'])): ?>
+                    <p class="ls-logging-window">
+                        <?= sprintf(
+                            $t('settings_logging_window_range'),
+                            htmlspecialchars((string) ($auditLogSummary['oldest'] ?? '—')),
+                            htmlspecialchars((string) ($auditLogSummary['newest'] ?? '—'))
+                        ) ?>
+                    </p>
+                <?php endif; ?>
+
+                <?php $field('checkbox', \LoyaltySystem\Config\ConfigKeys::AUDIT_LOG_ENABLED,
+                    $t('settings_field_audit_enabled'),
+                    $t('settings_help_audit_enabled')); ?>
+
+                <?php $field('number', \LoyaltySystem\Config\ConfigKeys::AUDIT_LOG_RETENTION_DAYS,
+                    $t('settings_field_audit_retention'),
+                    $t('settings_help_audit_retention'),
+                    ['min' => '7', 'step' => '1']); ?>
+
+                <p class="ls-field-help" style="margin-top:14px;">
+                    <?= $t('settings_logging_view_link_html') ?>
+                </p>
+            </div>
+        </div>
+
+        <?php /* Phase 15 — Two-tier logging. Debug Mode lives here now
+                 and controls how much detail the audit log records. */ ?>
+        <div class="ls-panel">
+            <div class="ls-panel-header">
+                <h2 class="ls-panel-title"><?= htmlspecialchars($t('settings_panel_log_detail')) ?></h2>
+                <p class="ls-panel-sub" style="margin:4px 0 0; color:#64748b; font-size:13px;">
+                    <?= htmlspecialchars($t('settings_panel_log_detail_sub')) ?>
+                </p>
+            </div>
+            <div class="ls-panel-body">
+                <?php $field('checkbox', \LoyaltySystem\Config\ConfigKeys::DEBUG_MODE,
+                    $t('settings_field_debug'),
+                    $t('settings_help_debug')); ?>
+
+                <div class="ls-log-tier-grid">
+                    <div class="ls-log-tier ls-log-tier-standard">
+                        <div class="ls-log-tier-head">
+                            <span class="ls-log-tier-badge ls-log-tier-badge-standard"><?= htmlspecialchars($t('settings_log_tier_standard_badge')) ?></span>
+                            <span class="ls-log-tier-name"><?= htmlspecialchars($t('settings_log_tier_standard_title')) ?></span>
+                        </div>
+                        <p class="ls-log-tier-desc"><?= $t('settings_log_tier_standard_desc_html') /* trusted */ ?></p>
+                    </div>
+                    <div class="ls-log-tier ls-log-tier-debug">
+                        <div class="ls-log-tier-head">
+                            <span class="ls-log-tier-badge ls-log-tier-badge-debug"><?= htmlspecialchars($t('settings_log_tier_debug_badge')) ?></span>
+                            <span class="ls-log-tier-name"><?= htmlspecialchars($t('settings_log_tier_debug_title')) ?></span>
+                        </div>
+                        <p class="ls-log-tier-desc"><?= $t('settings_log_tier_debug_desc_html') /* trusted */ ?></p>
+                    </div>
+                </div>
+                <p class="ls-field-help" style="margin-top:12px;">
+                    <strong><?= htmlspecialchars($t('settings_log_tier_note_label')) ?></strong>
+                    <?= htmlspecialchars($t('settings_log_tier_note')) ?>
+                </p>
+            </div>
+        </div>
+
+        <style>
+        /* Phase 15 — two-tier explainer cards. */
+        .ls-log-tier-grid {
+            display: grid; gap: 12px; margin-top: 16px;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        }
+        .ls-log-tier {
+            border: 1px solid #e2e8f0; border-radius: 8px;
+            padding: 14px 16px; background: #f8fafc;
+        }
+        .ls-log-tier-standard { border-color: #bbf7d0; background: #f0fdf4; }
+        .ls-log-tier-debug    { border-color: #fde68a; background: #fffbeb; }
+        .ls-log-tier-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .ls-log-tier-badge {
+            font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+            text-transform: uppercase; padding: 2px 8px; border-radius: 999px;
+        }
+        .ls-log-tier-badge-standard { background: #16a34a; color: #fff; }
+        .ls-log-tier-badge-debug    { background: #d97706; color: #fff; }
+        .ls-log-tier-name { font-weight: 700; color: #0f172a; font-size: 14px; }
+        .ls-log-tier-desc { margin: 0; font-size: 13px; color: #475569; line-height: 1.55; }
+        </style>
+
+        <style>
+        /* Phase 11.3 — Logging tab visuals. Status panel uses the same
+           rounded-card aesthetic as the rollout tab so the two pre-
+           rollout configuration screens feel like one design family. */
+        .ls-logging-stats {
+            display: grid; gap: 10px;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            margin-bottom: 16px;
+        }
+        .ls-logging-stat {
+            padding: 12px 14px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #f8fafc;
+        }
+        .ls-logging-stat-label {
+            font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;
+            margin-bottom: 4px;
+        }
+        .ls-logging-stat-value { font-size: 22px; font-weight: 700; color: #0f172a; }
+        .ls-logging-stat-info    { border-color: #bfdbfe; background: #eff6ff; }
+        .ls-logging-stat-info    .ls-logging-stat-label { color: #1e40af; }
+        .ls-logging-stat-warning { border-color: #fcd34d; background: #fffbeb; }
+        .ls-logging-stat-warning .ls-logging-stat-label { color: #92400e; }
+        .ls-logging-stat-error   { border-color: #fca5a5; background: #fef2f2; }
+        .ls-logging-stat-error   .ls-logging-stat-label { color: #991b1b; }
+        .ls-logging-window {
+            margin: 0 0 18px;
+            font-size: 13px; color: #64748b;
+        }
+        </style>
+
+    <?php endif; ?>
+
+    <div class="ls-form-actions">
+        <button type="submit" class="ls-btn ls-btn-primary">Save Changes</button>
+    </div>
+</form>
